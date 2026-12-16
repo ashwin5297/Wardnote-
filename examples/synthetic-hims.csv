@@ -1,0 +1,2 @@
+chart_no,patient,progress_note,administrative_field
+TEST-001,Demo Patient,"Demo Patient returned for follow-up. Breathing and exercise tolerance have improved. Continue outpatient review.",PRIVATE_DEMO_COLUMN

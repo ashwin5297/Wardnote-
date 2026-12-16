@@ -1,0 +1,350 @@
+"""Serve the private, single-laptop document review interface."""
+import argparse
+import csv
+import json
+import os
+import re
+import secrets
+import subprocess
+import tempfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from batch_scrub import EXTENSIONS, records
+from .json_input import read_json
+from . import ai, evidence, hims, release
+from .fhir_client import FhirClient
+from .hims import MAX_BYTES, MAX_CHARS, MAX_ROWS
+from .audit import Audit
+from .export_medgemma import conversation, quality_issue, reviewed_output
+from .scrubber import DEFAULT_BLOCKLIST, InputProblem, Scrubber, load_blocklist, local_analyzer
+
+WEB = Path(__file__).with_name("web")
+ASSETS = {"/" + p.relative_to(WEB).as_posix(): p for p in WEB.rglob("*") if p.is_file()}
+
+# Synthetic fixtures are processed by the same detector as imported notes.
+SAMPLES = {
+    "Discharge summary.txt": """Patient name: Meera Patil
+UHID: DEMO-2048
+Admission: 04/03/2025
+Facility: JJ Hospital
+
+Clinical course
+The patient presented with fever and fatigue for three days. The patient took paracetamol 500 mg orally for fever. No adverse reactions were reported. Symptoms improved during observation.
+
+Discharge plan
+Discharged on 07/03/2025 in stable condition. Follow up in the outpatient clinic in one week.""",
+    "Outpatient follow-up.txt": """Patient name: Meera Patil
+UHID: DEMO-2048
+Review date: 14/03/2025
+
+Assessment
+The patient reports improved energy and normal oral intake since discharge. No further episodes of fever.
+
+Follow-up
+Continue routine outpatient review. The referral address includes Panvel, postal code 410206.""",
+    "Referral letter.txt": """Patient name: Ravi Demo
+UHID: DEMO-3012
+
+Referral
+The patient was referred from JJ Hospital for a routine specialist assessment on 06/03/2025. Please review the attached clinical history at the next outpatient visit.""",
+}
+
+
+def inspect_record(row, scrubber, *, manual_terms=(), decisions=None):
+    # Use the browser textarea line ending convention before collecting offsets.
+    raw = row["text"].replace("\r\n", "\n").replace("\r", "\n")
+    row = {**row, "text": raw}
+    identity = [row.get(k, "") for k in ("patient_id", "patient_name")]
+    review = release.evaluate(row, scrubber, manual_terms=manual_terms, decisions=decisions)
+    clean, hits = review.clean, review.hits
+    audit = Audit()
+    audit.record(1, raw, hits)
+    # Send source fragments instead of offsets. Browser strings and Python
+    # index non-BMP Unicode differently.
+    parts = []
+    last = 0
+    for hit in hits:
+        parts.append([raw[last:hit.start], raw[hit.start:hit.end], hit.kind])
+        last = hit.end
+    issue = quality_issue(raw) or quality_issue(clean)
+    return dict(parts=parts, tail=raw[last:], clean=clean, counts=audit.counts,
+                privacy_hints=[[kind, value] for kind, value in zip(("UHID", "PERSON"), identity) if value],
+                source_terms=row.get("source_terms", []),
+                flags=audit.flags, issue=issue, blocked=review.blocked, questions=review.questions,
+                residual=review.residual, ranges=review.exempt,
+                candidate=None if issue or review.blocked else conversation(clean))
+
+
+def revised_record(payload, scrubber):
+    if not isinstance(payload, dict) or not isinstance(payload.get("text"), str):
+        raise InputProblem("Expected the source text of one record.")
+    if len(payload["text"]) > MAX_CHARS:
+        raise InputProblem("This record exceeds the review size limit.")
+    terms = payload.get("manual_terms")
+    if not isinstance(terms, list) or len(terms) > 100 or any(
+        not isinstance(term, str) or not term.strip() or len(term) > 500 for term in terms
+    ):
+        raise InputProblem("Use up to 100 literal masks of 1–500 characters per record.")
+    source_terms = payload.get("source_terms", [])
+    if not isinstance(source_terms, list) or len(source_terms) > 2000 or any(
+        not isinstance(pair, list) or len(pair) != 2
+        or pair[0] not in ("PERSON", "PERSON_PART", "UHID", "PHONE", "CONTACT", "ADDRESS", "PRIVATE")
+        or not isinstance(pair[1], str) or not 1 <= len(pair[1]) <= 1000
+        for pair in source_terms
+    ):
+        raise InputProblem("Invalid structured identity fields.")
+    return inspect_record(payload, scrubber, manual_terms=terms, decisions=payload.get("decisions"))
+
+
+def extract(payload, suffix, scrubber, language):
+    if suffix not in EXTENSIONS:
+        raise InputProblem("Choose a TXT, CSV, JSONL, FHIR JSON, HL7, PDF, PNG or JPEG file.")
+    with tempfile.TemporaryDirectory(prefix="wardnote-") as temporary:
+        # Never use client-supplied paths or filenames on the server.
+        file = Path(temporary) / ("document" + suffix)
+        file.write_bytes(payload)
+        return inspect_rows(records(file, language), scrubber)
+
+
+def inspect_rows(rows, scrubber):
+    result = []
+    chars = 0
+    for row in rows:
+        chars += len(row["text"])
+        if len(result) >= MAX_ROWS or chars > MAX_CHARS:
+            raise InputProblem("Split this file into batches of up to 250 records and one million characters.")
+        result.append(inspect_record(row, scrubber))
+    if not result:
+        raise InputProblem("This file contains no records to review.")
+    return result
+
+
+class ReviewServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, port, scrubber, language, providers=None, fhir=None):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.scrubber = scrubber
+        self.language = language
+        self.fhir = fhir
+        self.providers = providers or {}
+        self.preview_secret = secrets.token_bytes(32)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        # Filenames and note content never belong in request logs.
+        pass
+
+    def send_data(self, status, body, content_type):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; "
+                         "connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; "
+                         "frame-ancestors 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def emit(self, status, obj):
+        if status == 200 and isinstance(obj, dict):
+            for row in obj.get("rows", [obj]):
+                if row.get("candidate") and row.get("ranges"):
+                    row["receipt"] = release.receipt(self.server.preview_secret, row["clean"], row["ranges"])
+        self.send_data(status, json.dumps(obj).encode(), "application/json")
+
+    def allowed(self):
+        port = self.server.server_port
+        host = self.headers.get("Host", "")
+        return host in {f"127.0.0.1:{port}", f"localhost:{port}"} and self.headers.get(
+            "Origin", "http://" + host) == "http://" + host
+
+    def do_GET(self):
+        if not self.allowed():
+            return self.emit(403, {"error": "Open this page on localhost."})
+        path = urlsplit(self.path).path
+        if path == "/api/hims/options":
+            return self.emit(200, hims.catalog(self.server.fhir is not None))
+        if path == "/api/ai/options":
+            return self.emit(200, {"providers": {name: config[1] for name, config in self.server.providers.items()}})
+        if path == "/wardnote-extract.zip":
+            return self.send_data(200, ai.skill_archive(), "application/zip")
+        if path == "/wardnote-pharma.zip":
+            return self.send_data(200, ai.skill_archive("pharma"), "application/zip")
+        if path == "/api/examples":
+            return self.emit(200, [{"name": name, "rows": [inspect_record({"text": raw}, self.server.scrubber)]}
+                                   for name, raw in SAMPLES.items()])
+        file = ASSETS.get("/index.html" if path == "/" else path)
+        if file is None:
+            return self.emit(404, {"error": "Page not found."})
+        mime = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+                ".html": "text/html; charset=utf-8", ".ttf": "font/ttf"}.get(file.suffix, "text/plain; charset=utf-8")
+        self.send_data(200, file.read_bytes(), mime)
+
+    def do_POST(self):
+        if not self.allowed() or self.headers.get("X-Wardnote-Request") != "review":
+            return self.emit(403, {"error": "Import through the local review page."})
+        if self.path in {"/api/hims/check", "/api/hims/search", "/api/hims/read", "/api/hims/columns", "/api/hims/csv"}:
+            return self.hims_request()
+        if self.path == "/api/review/revise":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= MAX_BYTES:
+                    return self.emit(413, {"error": "The review request exceeds the local size limit."})
+                revised = revised_record(read_json(self.rfile.read(length)), self.server.scrubber)
+                return self.emit(200, revised)
+            except InputProblem as exc:
+                return self.emit(422, {"error": str(exc)})
+            except (ValueError, RecursionError):
+                return self.emit(422, {"error": "Invalid review request."})
+        if self.path in {"/api/ai/check", "/api/ai/validate", "/api/ai/send"}:
+            return self.ai_request()
+        if self.path in {"/api/evidence/suggest", "/api/evidence/approve"}:
+            return self.evidence_request()
+        match = re.fullmatch(r"/api/extract/([a-z0-9]+)", self.path)
+        if not match:
+            return self.emit(404, {"error": "Unknown action."})
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0 or length > MAX_BYTES:
+                return self.emit(413, {"error": "Choose a nonempty file up to 12 MiB."})
+            result = extract(self.rfile.read(length), "." + match[1], self.server.scrubber, self.server.language)
+            self.emit(200, {"rows": result})
+        except InputProblem as exc:
+            self.emit(422, {"error": str(exc)})
+        except (FileNotFoundError, subprocess.SubprocessError):
+            self.emit(422, {"error": "OCR failed. Check that Tesseract and the selected language packs are installed."})
+        except (ValueError, OSError, RuntimeError, csv.Error, ImportError, RecursionError):
+            self.emit(422, {"error": "Could not read the file. Check its format, encoding and local dependencies."})
+
+
+    def hims_request(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= MAX_BYTES:
+                return self.emit(413, {"error": "The import request exceeds 12 MiB."})
+            raw = self.rfile.read(length)
+            if self.path.endswith(("/columns", "/csv")):
+                source = raw.decode("utf-8-sig")
+                if self.path.endswith("/columns"):
+                    result = {"columns": hims.csv_reader(source).fieldnames}
+                else:
+                    # Map by column index so Unicode headers and sensitive
+                    # column names never travel in HTTP headers or URLs.
+                    indices = read_json(self.headers.get("X-Wardnote-Columns", "{}"))
+                    columns = hims.csv_reader(source).fieldnames
+                    if not isinstance(indices, dict) or any(
+                        type(i) is not int or not 0 <= i < len(columns) for i in indices.values()
+                    ):
+                        raise InputProblem("Invalid CSV column selection.")
+                    mapping = {k: columns[i] for k, i in indices.items()}
+                    result = {"rows": inspect_rows(hims.csv_rows(source, mapping), self.server.scrubber)}
+            else:
+                client = self.server.fhir
+                if client is None:
+                    return self.emit(409, {"error": "Configure the hospital endpoint with --fhir-base to enable live reads."})
+                if self.path.endswith("/check"):
+                    readable, searches = client.capabilities()
+                    result = {"types": sorted(readable.intersection(hims.TYPES))}
+                    if searches:
+                        result["searchable"] = sorted(searches)
+                else:
+                    request = hims.obj(read_json(raw))
+                    if self.path.endswith("/search"):
+                        result = client.search(request.get("type"), request.get("patient"))
+                    else:
+                        row = client.read(request.get("type"), request.get("id"), patient=request.get("patient"))
+                        result = {"rows": inspect_rows([row], self.server.scrubber)}
+            self.emit(200, result)
+        except InputProblem as exc:
+            self.emit(422, {"error": str(exc)})
+        except (ValueError, OSError, RuntimeError, csv.Error, RecursionError, ImportError):
+            self.emit(422, {"error": "Could not read the clinical export or hospital response. Check its format."})
+
+    def evidence_request(self):
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 2_000_000:
+                return self.emit(413, {"error": "Use a smaller note or response."})
+            data = read_json(self.rfile.read(size))
+            if not isinstance(data, dict):
+                raise InputProblem("Expected a JSON object.")
+            task = data.get("task")
+            profile = evidence.profile_for(task)
+            note = data.get("note")
+            if not isinstance(note, str) or len(note) > ai.MAX_NOTE or quality_issue(note):
+                raise InputProblem("Use one quality-eligible note of up to 40,000 characters.")
+            if self.path.endswith("/suggest"):
+                return self.emit(200, {"fields": evidence.fields(profile), "facts": evidence.suggest(note, profile)})
+            if data.get("confirmed") is not True or not isinstance(data.get("known", []), list):
+                raise InputProblem("Review the evidence and confirm the intended use.")
+            result = reviewed_output(note, task, data.get("facts"), self.server.scrubber,
+                                     known=data.get("known", []), record=data.get("record"),
+                                     exempt=release.verified_ranges(data, self.server.preview_secret))
+            self.emit(200, result)
+        except InputProblem as exc:
+            self.emit(422, {"error": str(exc)})
+        except (ValueError, RecursionError):
+            self.emit(422, {"error": "Invalid evidence request."})
+
+    def ai_request(self):
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 2_000_000:
+                return self.emit(413, {"error": "Use a smaller note or response."})
+            data = read_json(self.rfile.read(size))
+            if not isinstance(data, dict):
+                raise InputProblem("Expected a JSON object.")
+            profile = data.get("profile", "clinical")
+            if self.path == "/api/ai/check":
+                result = ai.check(data.get("note"), data.get("known", []),
+                                  self.server.scrubber, self.server.preview_secret, profile,
+                                  exempt=release.verified_ranges(data, self.server.preview_secret))
+            else:
+                note = ai.checked_note(data, self.server.preview_secret)
+                if self.path == "/api/ai/validate":
+                    result = ai.validate_result(data.get("reply"), note, profile)
+                else:
+                    name = data.get("provider")
+                    if not isinstance(name, str) or name not in self.server.providers:
+                        return self.emit(403, {"error": "This API provider is disabled."})
+                    if data.get("confirmed") is not True:
+                        raise InputProblem("Confirm sharing the reviewed preview with this provider.")
+                    result = ai.request_provider(name, self.server.providers[name], note, profile)
+            self.emit(200, result)
+        except InputProblem as exc:
+            self.emit(422, {"error": str(exc)})
+        except (ValueError, RecursionError):
+            self.emit(422, {"error": "Invalid request data."})
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--blocklist", type=Path, default=DEFAULT_BLOCKLIST)
+    parser.add_argument("--spacy-model", help="installed local English NER model")
+    parser.add_argument("--ocr-language", default="eng")
+    parser.add_argument("--fhir-base", help="approved hospital FHIR R4 base URL (optional WARDNOTE_FHIR_TOKEN)")
+    parser.add_argument("--enable-ai-api", action="store_true", help="enable configured, separately billed provider APIs")
+    args = parser.parse_args(argv)
+    try:
+        places = load_blocklist(args.blocklist)
+        analyzer = local_analyzer(args.spacy_model, places) if args.spacy_model else None
+        providers = ai.configured_providers() if args.enable_ai_api else {}
+        if args.enable_ai_api and not providers:
+            raise InputProblem("Configure a provider key and WARDNOTE_OPENAI_MODEL or WARDNOTE_ANTHROPIC_MODEL.")
+        fhir = FhirClient(args.fhir_base, os.getenv("WARDNOTE_FHIR_TOKEN")) if args.fhir_base else None
+        server = ReviewServer(args.port, Scrubber(places, analyzer=analyzer), args.ocr_language, providers, fhir)
+    except (OSError, ImportError, ValueError, OverflowError) as exc:
+        parser.exit(2, f"Could not start the review interface. {exc}\n")
+    with server:
+        print(f"Wardnote is ready at http://127.0.0.1:{server.server_port}   (Ctrl+C to stop)", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass

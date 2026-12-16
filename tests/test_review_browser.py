@@ -1,0 +1,313 @@
+"""Optional browser regression test for approval and privacy after a correction."""
+import json
+from pathlib import Path
+import shutil
+import threading
+
+import pytest
+
+from src.scrubber import Scrubber
+from src.ui import ReviewServer
+
+playwright = pytest.importorskip("playwright.sync_api")
+
+
+def test_manual_mask_stays_in_export_and_ai_preview():
+    with playwright.sync_playwright() as runtime:
+        executable = shutil.which("chromium") or runtime.chromium.executable_path
+        if not Path(executable).is_file():
+            pytest.skip("Install Playwright Chromium to exercise the review UI.")
+        browser = runtime.chromium.launch(executable_path=executable)
+        with ReviewServer(0, Scrubber(), "eng") as server:
+            worker = threading.Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                page = browser.new_page()
+                expect = playwright.expect
+                page.goto(f"http://127.0.0.1:{server.server_port}")
+                page.get_by_role("button", name="Import documents", exact=True).click()
+                page.locator("#paste-tab").click()
+                note = "The patient attended silverlane clinic for observation. Follow up at SILVERLANE clinic next week."
+                page.locator("#pasted").fill(note)
+                page.locator("#extract-paste").click()
+                expect(page.locator("#note")).to_have_text(note)
+                page.locator("#approve").click()
+                page.locator("#redact-open").click()
+                page.locator("#redact-term").fill("silverlane")
+                page.locator("#redact-find").click()
+                cleaned = note.replace("silverlane", "<PRIVATE>").replace("SILVERLANE", "<PRIVATE>")
+                expect(page.locator("#redact-example")).to_have_text(cleaned)
+                page.locator("#redact-confirm").click()
+                expect(page.locator("#export")).to_be_disabled()
+                expect(page.locator("#ai-open")).to_be_disabled()
+                page.locator("#approve").click()
+                with page.expect_download() as download:
+                    page.locator("#export").click()
+                row = json.loads(Path(download.value.path()).read_text(encoding="utf-8"))
+                assert row["conversations"][1]["content"] == cleaned
+                page.locator("#ai-open").click()
+                expect(page.locator("#ai-share")).to_be_visible()
+                preview = page.locator("#ai-preview").input_value()
+                assert cleaned in preview and "silverlane" not in preview.lower()
+            finally:
+                browser.close()
+                server.shutdown()
+                worker.join(timeout=5)
+
+
+def test_hospital_import_maps_unicode_columns_and_exports_only_reviewed_text():
+    with playwright.sync_playwright() as runtime:
+        executable = shutil.which("chromium") or runtime.chromium.executable_path
+        if not Path(executable).is_file():
+            pytest.skip("Install Playwright Chromium to exercise the review UI.")
+        browser = runtime.chromium.launch(executable_path=executable)
+        with ReviewServer(0, Scrubber(), "eng") as server:
+            worker = threading.Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                page = browser.new_page(viewport={"width": 390, "height": 844})
+                expect = playwright.expect
+                page.goto(f"http://127.0.0.1:{server.server_port}")
+                page.get_by_role("button", name="Import documents", exact=True).click()
+                page.locator("#hospital-open").click()
+                page.get_by_role("combobox", name="Region", exact=True).select_option("amro")
+                page.get_by_role("combobox", name="Hospital system", exact=True).select_option("mv")
+                expect(page.get_by_role("combobox", name="Import method", exact=True)).to_have_value("csv")
+                source = "姓名,nota,unused\nDemo Person,Demo Person returned for review. Continue home exercise and follow up at the clinic next week.,PRIVATE_COLUMN"
+                page.locator("#hospital-file").set_input_files({"name": "raw.csv", "mimeType": "text/csv",
+                                                                "buffer": source.encode()})
+                page.get_by_role("combobox", name="Clinical text column").select_option(label="nota")
+                page.get_by_role("combobox", name="Patient name (optional)", exact=True).select_option(label="姓名")
+                page.get_by_role("button", name="Import for review").click()
+                expect(page.locator("#note")).to_contain_text("<PERSON> returned")
+                expect(page.locator("#export")).to_be_disabled()
+                page.locator("#approve").click()
+                with page.expect_download() as event:
+                    page.locator("#export").click()
+                result = Path(event.value.path()).read_text(encoding="utf-8")
+                assert all(secret not in result for secret in ("PRIVATE_COLUMN", "Demo Person", "raw.csv", "SOUL MV"))
+                page.get_by_role("button", name="Import documents", exact=True).click()
+                page.locator("#hospital-open").click()
+                page.get_by_role("combobox", name="Region", exact=True).select_option("in")
+                expect(page.locator("#hospital-method")).to_have_value("bundle")
+                page.locator("#hospital-file").set_input_files(
+                    str(Path(__file__).resolve().parents[1] / "examples/synthetic-document.json"))
+                page.get_by_role("button", name="Import for review").click()
+                expect(page.locator("#note")).to_contain_text("<PERSON> attended")
+                expect(page.locator("#approve")).to_contain_text("Approve record")
+            finally:
+                browser.close()
+                server.shutdown()
+                worker.join(timeout=5)
+
+
+def test_pharma_evidence_and_training_exports_have_separate_approvals():
+    from src.evidence import PHARMA
+
+    with playwright.sync_playwright() as runtime:
+        executable = shutil.which("chromium") or runtime.chromium.executable_path
+        if not Path(executable).is_file():
+            pytest.skip("Install Playwright Chromium to exercise the review UI.")
+        browser = runtime.chromium.launch(executable_path=executable)
+        with ReviewServer(0, Scrubber(), "eng") as server:
+            worker = threading.Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                page = browser.new_page(viewport={"width": 390, "height": 844})
+                page.set_default_timeout(5000)
+                expect = playwright.expect
+                page.goto(f"http://127.0.0.1:{server.server_port}")
+                page.get_by_role("button", name="Import documents", exact=True).click()
+                page.locator("#paste-tab").click()
+                drug = "Metformin 500 mg was taken orally for diabetes."
+                denial = "No adverse reactions were reported."
+                note = "Name: Fiction Example\n" + drug + " " + denial + " Follow up in four weeks."
+                page.locator("#pasted").fill(note)
+                page.locator("#extract-paste").click()
+                expect(page.locator("#note")).to_contain_text("<PERSON>")
+                page.locator("#pharma-mode").click()
+                page.locator("#approve").click()
+                expect(page.locator("#export")).to_be_disabled()
+                page.locator("#evidence-open").click()
+                page.locator("#evidence-list").get_by_text(denial, exact=True).click()
+                page.locator("#evidence-quote").fill("Hallucinated reaction.")
+                page.locator("#evidence-add").click()
+                expect(page.locator("#evidence-status")).to_contain_text("exact passage")
+                page.locator("#evidence-quote").fill(drug)
+                page.locator("#evidence-add").click()
+                page.locator("#evidence-confirm").click()
+                expect(page.locator("#export")).to_be_enabled()
+                with page.expect_download() as event:
+                    page.locator("#export").click()
+                csv_text = Path(event.value.path()).read_text(encoding="utf-8")
+                assert "reported_events," + denial in csv_text and "medications," + drug in csv_text
+                assert all(word not in csv_text for word in ("Fiction", "Follow up", "Hallucinated", "Name:"))
+                page.locator("#pharma-format").select_option("json")
+                with page.expect_download() as event:
+                    page.locator("#export").click()
+                item, = json.loads(Path(event.value.path()).read_bytes())
+                assert item["reported_events"] == [denial] and item["regimens"] == []
+
+                page.locator("#training-mode").click()
+                expect(page.locator("#export")).to_be_disabled()
+                page.locator("#training-task").select_option("medications")
+                expect(page.locator("#ai-open")).to_be_disabled()
+                page.locator("#approve").click()
+                page.locator("#ai-open").click()
+                expect(page.locator("#ai-share")).to_be_visible()
+                prompt = page.locator("#ai-preview").input_value()
+                assert "reported_events" in prompt and "Fiction" not in prompt
+                reply = {field: [] for field in PHARMA}
+                reply["reported_events"] = [denial]
+                page.locator("#ai-reply").fill(json.dumps(reply))
+                page.locator("#ai-validate").click()
+                page.locator("#ai-review").click()
+                page.locator("#evidence-list").get_by_text(denial, exact=True).click()
+                page.locator("#evidence-confirm").click()
+                with page.expect_download() as event:
+                    page.locator("#export").click()
+                messages = json.loads(Path(event.value.path()).read_bytes())["conversations"]
+                assert messages[0]["content"] == prompt and json.loads(messages[1]["content"]) == reply
+                page.locator("#training-task").select_option("clinical")
+                expect(page.locator("#export")).to_be_disabled()
+                page.locator("#pharma-mode").click()
+                expect(page.locator("#export")).to_be_enabled()
+                page.locator("#redact-open").click()
+                page.locator("#redact-term").fill("diabetes")
+                page.locator("#redact-find").click()
+                page.locator("#redact-confirm").click()
+                expect(page.locator("#export")).to_be_disabled()
+                page.locator("#training-mode").click()
+                page.locator("#training-task").select_option("medications")
+                expect(page.locator("#export")).to_be_disabled()
+            finally:
+                browser.close()
+                server.shutdown()
+                worker.join(timeout=5)
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_require_decision_before_export_and_preserve_exact_occurrence(width):
+    with playwright.sync_playwright() as runtime:
+        executable = shutil.which("chromium") or runtime.chromium.executable_path
+        if not Path(executable).is_file():
+            pytest.skip("Install Playwright Chromium to exercise the review UI.")
+        browser = runtime.chromium.launch(executable_path=executable)
+        with ReviewServer(0, Scrubber(), "eng") as server:
+            worker = threading.Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                page = browser.new_page(viewport={"width": width, "height": 844})
+                page.set_default_timeout(5000)
+                expect = playwright.expect
+                base = f"http://127.0.0.1:{server.server_port}"
+                attempts = []
+
+                def local_only(route):
+                    if route.request.url.startswith(base + "/"):
+                        route.continue_()
+                    else:
+                        attempts.append(route.request.url)
+                        route.abort()
+
+                page.route("**/*", local_only)
+                page.goto(base)
+                page.locator(".qitem").first.wait_for()
+                page.locator(".import-open").first.click()
+                page.locator("#paste-tab").click()
+                drug = "The patient took metformin 500 mg for diabetes."
+                raw = "Name: Invented, Jamie\nDOB: 24-Mar-1989\nUHID: 500\n" + drug + " No rash was reported."
+                page.locator("#pasted").fill(raw)
+                page.locator("#extract-paste").click()
+                expect(page.locator("#record-status")).to_have_text("Blocked")
+                for selector in ("#approve", "#export", "#ai-open", "#copy"):
+                    expect(page.locator(selector)).to_be_disabled()
+                page.locator("#resolve-open").click()
+                expect(page.locator("#resolve-apply")).to_be_disabled()
+                page.locator("#resolve-items select").select_option("clinical")
+                page.locator("#resolve-apply").click()
+                expect(page.locator("#note")).to_contain_text(drug)
+                assert page.evaluate("document.documentElement.scrollWidth") <= width
+                page.locator("#approve").click()
+                with page.expect_download() as event:
+                    page.locator("#export").click()
+                training = Path(event.value.path()).read_text()
+                page.locator("#ai-open").click()
+                expect(page.locator("#ai-share")).to_be_visible()
+                for output in (training, page.locator("#ai-preview").input_value()):
+                    assert drug in output
+                    assert all(secret not in output for secret in ("Jamie", "Invented", "1989", "UHID: 500"))
+                page.locator("#ai-dialog .dismiss").click()
+                page.locator("#pharma-mode").click()
+                page.locator("#approve").click()
+                page.locator("#evidence-open").click()
+                page.locator("#evidence-list").get_by_text(drug, exact=True).first.click()
+                page.locator("#evidence-confirm").click()
+                expect(page.locator("#export")).to_be_enabled()
+                page.locator("#resolve-open").click()
+                page.locator("#resolve-items select").select_option("mask")
+                page.locator("#resolve-apply").click()
+                expect(page.locator("#export")).to_be_disabled()
+                page.locator("#training-mode").click()
+                expect(page.locator("#export")).to_be_disabled()
+                assert "500" not in page.locator("#note").inner_text()
+                assert not attempts
+            finally:
+                browser.close()
+                server.shutdown()
+                worker.join(timeout=5)
+
+
+def test_wrapped_form_matches_terminal_and_rejects_a_second_chart(tmp_path, monkeypatch):
+    import app
+    import batch_scrub
+
+    text = ("Name:\n  synthetic relative, Age: 43\nMedical Record Number:\nSYN-345\n"
+            "DOB:\n19910201\nDrug name: metformin\nDose: 500 mg\n"
+            "No adverse reactions were reported. Follow up in two weeks.")
+    source = tmp_path / "private-title.txt"
+    source.write_text(text, encoding="utf-8")
+    batch_scrub.main([str(source), str(tmp_path / "batch")])
+    monkeypatch.setattr("builtins.input", lambda _: "APPROVE")
+    output = tmp_path / "reviewed.jsonl"
+    app.review(tmp_path / "batch", output)
+    expected = json.loads(output.read_bytes())
+    with playwright.sync_playwright() as runtime:
+        executable = shutil.which("chromium") or runtime.chromium.executable_path
+        if not Path(executable).is_file():
+            pytest.skip("Install Playwright Chromium to exercise the review UI.")
+        browser = runtime.chromium.launch(executable_path=executable)
+        with ReviewServer(0, Scrubber(), "eng") as server:
+            worker = threading.Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                page = browser.new_page()
+                page.set_default_timeout(6000)
+                expect = playwright.expect
+                page.goto(f"http://127.0.0.1:{server.server_port}")
+                page.locator(".qitem").first.wait_for()
+                page.locator(".import-open").first.click()
+                page.locator("#files").set_input_files(str(source))
+                expect(page.locator("#note")).to_contain_text("Drug name: metformin")
+                page.locator("#approve").click()
+                with page.expect_download() as download:
+                    page.locator("#export").click()
+                assert json.loads(Path(download.value.path()).read_bytes()) == expected
+                page.locator("#ai-open").click()
+                expect(page.locator("#ai-share")).to_be_visible()
+                for data in (page.locator("#ai-preview").input_value(), str(expected)):
+                    assert "Drug name: metformin" in data and "500 mg" in data
+                    assert all(secret not in data for secret in
+                               ("synthetic relative", "SYN-345", "19910201", "private-title"))
+                page.locator("#ai-dialog .dismiss").click()
+                page.locator(".import-open").first.click()
+                page.locator("#paste-tab").click()
+                page.locator("#pasted").fill(text + "\nMRN: OTHER-99")
+                page.locator("#extract-paste").click()
+                expect(page.locator("#import-message")).to_contain_text("Conflicting patient IDs")
+                assert "OTHER-99" not in page.locator("#import-message").inner_text()
+                expect(page.locator(".qitem")).to_have_count(1)
+            finally:
+                browser.close()
+                server.shutdown()
+                worker.join(timeout=5)

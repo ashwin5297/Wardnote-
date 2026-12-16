@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#173e36" />
+    <title>Wardnote · Document review</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/workspace.js"></script>
+    <script defer src="/hims.js"></script>
+    <script defer src="/evidence.js"></script>
+    <script defer src="/ai.js"></script>
+    <script defer src="/redactions.js"></script>
+  </head>
+  <body>
+    <header class="mast">
+      <div class="mast-inner">
+        <a class="brand" href="/" aria-label="Wardnote home"
+          ><span class="brand-symbol" aria-hidden="true"><i></i><b></b></span
+          >Wardnote</a
+        >
+        <nav aria-label="Workspace">
+          <button id="review-nav" class="nav-link active">
+            <i data-icon="layers"></i> Review desk</button
+          ><button id="audit-nav" class="nav-link">
+            <i data-icon="chart"></i> Audit report
+          </button>
+        </nav>
+        <div class="mast-right">
+          <span class="local"><span></span>Local session</span
+          ><button id="help" class="icon-btn" aria-label="Help and privacy">
+            <i data-icon="help"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main class="shell">
+      <div class="hero">
+        <div>
+          <h1 id="page-title">Document review</h1>
+          <p id="page-sub">
+            Extract clinical text, inspect identifiers, and review records for
+            export.
+          </p>
+        </div>
+        <button class="primary import-open">
+          <i data-icon="plus"></i> Import documents
+        </button>
+      </div>
+      <div class="dataset-tools">
+        <div class="switch" role="group" aria-label="Dataset purpose">
+          <button id="training-mode" aria-pressed="true">AI training</button>
+          <button id="pharma-mode" aria-pressed="false">Pharma research</button>
+        </div>
+        <label id="training-options">Training task
+          <select id="training-task">
+            <option value="notes">Generate clinical notes</option>
+            <option value="clinical">Extract clinical facts</option>
+            <option value="medications">Extract medication evidence</option>
+          </select>
+        </label>
+        <label id="pharma-options" hidden>Research format
+          <select id="pharma-format">
+            <option value="csv">CSV · one row per quotation</option>
+            <option value="json">JSON · grouped by record</option>
+          </select>
+        </label>
+      </div>
+      <div id="feedback" class="feedback" role="status" hidden></div>
+      <section id="desk" class="desk" aria-label="Document review desk">
+        <aside class="queue panel">
+          <div class="rail-head">
+            <h2>Document queue</h2>
+            <span id="queue-number" class="counter">0</span
+            ><button
+              id="mobile-clear"
+              class="icon-btn"
+              aria-label="Clear session"
+            >
+              <i data-icon="trash"></i>
+            </button>
+          </div>
+          <div class="queue-body">
+            <p class="overline" id="queue-label">Session documents</p>
+            <div id="queue-list"></div>
+            <button class="dropzone import-open" id="small-drop">
+              <span class="drop-icon"><i data-icon="upload"></i></span
+              ><b>Add documents</b><small>Choose files or drop them here</small>
+            </button>
+          </div>
+          <div class="queue-foot">
+            <i data-icon="shield"></i><span>Source files stay local</span
+            ><button
+              id="clear"
+              class="icon-btn"
+              aria-label="Clear session"
+              title="Clear session"
+            >
+              <i data-icon="trash"></i>
+            </button>
+          </div>
+        </aside>
+        <article class="reader panel" id="reader" aria-label="Selected record">
+          <div class="reader-head">
+            <div class="doc-icon big"><i data-icon="paper"></i></div>
+            <div class="doc-identity">
+              <h2 id="record-title">Record preview</h2>
+              <div class="doc-meta" id="record-meta"></div>
+            </div>
+            <span id="record-status" class="status"></span>
+          </div>
+          <div class="reader-main">
+            <section class="text-side" aria-label="Text preview">
+              <div class="viewbar">
+                <div class="switch" role="group" aria-label="Text view">
+                  <button id="clean-tab" aria-pressed="true">
+                    <i data-icon="shield"></i> De-identified</button
+                  ><button id="source-tab" aria-pressed="false">
+                    Source text
+                  </button>
+                  <button
+                    id="fields-tab"
+                    aria-pressed="false"
+                    title="View extracted source fields"
+                  >
+                    Fields
+                  </button>
+                </div>
+                <div class="note-tools">
+                  <button id="redact-open" class="secondary">
+                    <i data-icon="mask"></i> Redact text
+                  </button>
+                  <button
+                    class="icon-btn"
+                    id="copy"
+                    title="Copy de-identified text"
+                    aria-label="Copy de-identified text"
+                  >
+                    <i data-icon="copy"></i>
+                  </button>
+                </div>
+              </div>
+              <div id="source-warning" class="source-warning" hidden>
+                Source view contains original identifiers.
+              </div>
+              <div id="safety" hidden>
+                <p id="safety-message" role="status"></p>
+                <button id="resolve-open" class="secondary">Resolve findings</button>
+              </div>
+              <div class="note" id="note"></div>
+            </section>
+            <aside class="findings">
+              <p class="overline">Extraction results</p>
+              <div class="result-number" id="total">0</div>
+              <p class="result-caption">identifiers detected</p>
+              <div class="stripe" id="stripe"></div>
+              <h3>Entity breakdown</h3>
+              <div id="entities"></div>
+              <div class="flag-box" id="flag-box"></div>
+            </aside>
+          </div>
+          <div class="review-action">
+            <div id="review-hint"></div>
+            <button id="ai-open" class="secondary" disabled>
+              <i data-icon="scan"></i> AI extraction
+            </button>
+            <button id="approve" class="primary">
+              <i data-icon="check"></i> Approve record
+            </button>
+            <button id="evidence-open" class="primary" hidden>Review evidence</button>
+          </div>
+        </article>
+        <article id="empty" class="empty panel" hidden>
+          <span class="empty-icon"><i data-icon="files"></i></span>
+          <h2>No document selected</h2>
+          <p>Import a file to extract and review its text.</p>
+          <button class="secondary" id="samples">
+            Load synthetic examples
+          </button>
+        </article>
+      </section>
+      <section
+        id="audit"
+        class="audit panel"
+        aria-label="Session audit"
+        hidden
+      ></section>
+      <div class="exportbar">
+        <div class="export-icon"><i data-icon="box"></i></div>
+        <div class="export-copy">
+          <h2 id="export-title">Dataset export</h2>
+          <p id="export-summary">0 records approved</p>
+        </div>
+        <button class="secondary" id="export" disabled>
+          <i data-icon="download"></i><span id="export-label">Export JSONL</span>
+        </button>
+      </div>
+    </main>
+    <dialog id="resolve-dialog" aria-labelledby="resolve-title">
+      <div class="modal-head">
+        <h2 id="resolve-title">Resolve findings</h2>
+        <button class="icon-btn dismiss" aria-label="Close findings"><i data-icon="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <p class="support">This local view contains source text. Keep a value only when you can confirm its clinical meaning. Each choice applies to the highlighted occurrence alone.</p>
+        <div id="resolve-items"></div>
+        <p id="resolve-status" role="status"></p>
+        <div class="dialog-actions">
+          <button class="secondary dismiss">Cancel</button>
+          <button class="primary" id="resolve-apply" disabled>Apply decisions</button>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="redact-dialog" aria-labelledby="redact-title">
+      <div class="modal-head">
+        <h2 id="redact-title">Redact text</h2>
+        <button class="icon-btn dismiss" aria-label="Cancel redaction">
+          <i data-icon="x"></i>
+        </button>
+      </div>
+      <div class="modal-body">
+        <label for="redact-term"><b>Text to mask in this record</b></label>
+        <p class="support">
+          Select text in the note or type it here. The mask covers every
+          matching occurrence, including case variants.
+        </p>
+        <textarea
+          id="redact-term"
+          rows="2"
+          maxlength="500"
+          spellcheck="false"
+          autocomplete="off"
+        ></textarea>
+        <div class="mask-buttons">
+          <button id="redact-find" class="secondary">Preview mask</button
+          ><button id="redact-undo" class="secondary" hidden>
+            Preview undo of last mask
+          </button>
+        </div>
+        <p class="support" id="redact-status" role="status"></p>
+        <section id="redact-preview" hidden>
+          <h3>Revised note</h3>
+          <pre id="redact-example"></pre>
+        </section>
+        <div class="dialog-actions">
+          <button class="secondary dismiss">Cancel</button
+          ><button class="primary" id="redact-confirm" disabled>
+            Apply to record
+          </button>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="evidence-dialog" aria-labelledby="evidence-title">
+      <div class="modal-head">
+        <h2 id="evidence-title">Review evidence</h2>
+        <button class="icon-btn dismiss" aria-label="Close evidence review"><i data-icon="x"></i></button>
+      </div>
+      <div class="evidence-body">
+        <section class="evidence-source">
+          <h3>De-identified note</h3>
+          <div id="evidence-note" tabindex="0"></div>
+          <label for="evidence-category">Add a quotation</label>
+          <select id="evidence-category"></select>
+          <textarea id="evidence-quote" rows="3" spellcheck="false" autocomplete="off"
+            placeholder="Paste a complete sentence or field with its context"></textarea>
+          <button id="evidence-add" class="secondary">Add quotation</button>
+        </section>
+        <section class="evidence-selection">
+          <h3 id="evidence-heading">Suggested evidence</h3>
+          <p class="support" id="evidence-guide"></p>
+          <div id="evidence-list"></div>
+        </section>
+      </div>
+      <div class="evidence-actions">
+        <p id="evidence-status" role="status"></p>
+        <button class="primary" id="evidence-confirm" disabled>Approve evidence</button>
+      </div>
+    </dialog>
+    <dialog id="ai-dialog" aria-labelledby="ai-title">
+      <div class="modal-head">
+        <h2 id="ai-title">AI extraction</h2>
+        <button class="icon-btn dismiss" aria-label="Close AI extraction">
+          <i data-icon="x"></i>
+        </button>
+      </div>
+      <div class="modal-body ai-flow">
+        <p>
+          The local check looks for remaining identifiers. Review names,
+          locations, and distinctive histories before sharing outside the
+          hospital.
+        </p>
+        <label for="ai-draft">Note for the AI</label>
+        <textarea
+          id="ai-draft"
+          rows="6"
+          maxlength="40000"
+          spellcheck="false"
+        ></textarea>
+        <div class="ai-buttons">
+          <button id="ai-check" class="secondary">Check privacy</button
+          ><button id="ai-mask" class="secondary" hidden>
+            Apply suggested redactions
+          </button>
+        </div>
+        <p id="ai-status" role="status"></p>
+        <section id="ai-share" hidden>
+          <label for="ai-preview">Exact message for the provider</label>
+          <textarea
+            id="ai-preview"
+            rows="6"
+            readonly
+            spellcheck="false"
+          ></textarea>
+          <label for="ai-provider">Destination</label>
+          <select id="ai-provider"></select>
+          <label class="confirmation"
+            ><input id="ai-confirm" type="checkbox" /> I checked this message
+            and am authorized to share it with the selected service.</label
+          >
+          <div class="ai-buttons">
+            <button class="primary" id="ai-transfer" disabled>
+              Copy reviewed prompt</button
+            ><a id="ai-link" target="_blank" rel="noopener noreferrer" hidden
+              >Open chat ↗</a
+            >
+          </div>
+          <p class="support" id="ai-activity" role="status"></p>
+          <div id="ai-manual">
+            <label for="ai-reply">AI response</label
+            ><textarea
+              id="ai-reply"
+              rows="3"
+              placeholder="Paste the JSON reply here"
+              spellcheck="false"
+            ></textarea
+            ><button id="ai-validate" class="secondary">Check response</button>
+          </div>
+          <div id="ai-output" hidden>
+            <h3>Extracted clinical facts</h3>
+            <div id="ai-facts"></div>
+            <button id="ai-download" class="secondary">
+              Download extraction JSON
+            </button>
+            <button id="ai-review" class="primary" hidden>Review evidence</button>
+          </div>
+        </section>
+        <p class="support">
+          <a id="ai-skill" href="/wardnote-extract.zip" download="wardnote-extract.zip"
+            >Download extraction skill</a
+          >
+          for supported accounts. The copied prompt also works in a regular
+          chat.
+        </p>
+      </div>
+    </dialog>
+    <dialog id="import-dialog" aria-labelledby="import-title">
+      <div class="modal-head">
+        <h2 id="import-title">Import documents</h2>
+        <button class="icon-btn dismiss" aria-label="Close import">
+          <i data-icon="x"></i>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div
+          class="switch import-switch"
+          role="group"
+          aria-label="Import method"
+        >
+          <button id="file-tab" aria-pressed="true">Upload files</button
+          ><button id="paste-tab" aria-pressed="false">Paste text</button>
+        </div>
+        <div id="file-pane">
+          <input
+            id="files"
+            type="file"
+            multiple
+            accept=".txt,.csv,.json,.jsonl,.hl7,.pdf,.png,.jpg,.jpeg"
+            hidden
+          /><button id="choose" class="dropzone">
+            <span class="drop-icon"><i data-icon="upload"></i></span
+            ><b>Choose files</b><small>or drop documents here</small>
+          </button>
+          <p class="support">
+            TXT, CSV, FHIR JSON, JSONL, HL7, text PDFs, PNG or JPEG · 12 MiB per file
+          </p>
+        </div>
+        <div id="paste-pane" hidden>
+          <label for="pasted">Clinical text</label
+          ><textarea
+            id="pasted"
+            rows="7"
+            placeholder="Paste a clinical note for local extraction"
+          ></textarea
+          ><button class="primary" id="extract-paste">
+            <i data-icon="scan"></i> Extract text
+          </button>
+        </div>
+        <div class="hospital-entry">
+          <div><b>Hospital information system</b><p>Import clinical notes from a hospital export or FHIR endpoint.</p></div>
+          <button class="secondary" id="hospital-open">Choose a system</button>
+        </div>
+        <p id="import-message" role="status" class="support"></p>
+      </div>
+    </dialog>
+    <dialog id="hospital-dialog" aria-labelledby="hospital-title">
+      <div class="modal-head">
+        <h2 id="hospital-title">Hospital import</h2>
+        <button class="icon-btn dismiss" aria-label="Close hospital import"><i data-icon="x"></i></button>
+      </div>
+      <div class="modal-body hospital-form">
+        <div class="hospital-pair">
+          <label>Region<select id="hospital-region"></select></label>
+          <label>Hospital system<select id="hospital-system"></select></label>
+        </div>
+        <details id="hospital-context" hidden>
+          <summary>Why these systems?</summary>
+          <p class="support" id="hospital-evidence"></p>
+        </details>
+        <p class="support" id="hospital-hint"></p>
+        <label>Import method<select id="hospital-method">
+          <option value="csv">Map a CSV export</option>
+          <option value="bundle">Open a FHIR JSON file</option>
+          <option value="hl7">Open an HL7 v2 message file</option>
+          <option value="live">Read from a FHIR R4 endpoint</option>
+        </select></label>
+        <div id="hospital-file-pane">
+          <label for="hospital-file">Local hospital export</label>
+          <input type="file" id="hospital-file" accept=".csv"/>
+          <div id="hospital-mapping" hidden>
+            <label>Clinical text column<select id="hospital-text"></select></label>
+            <div class="hospital-pair">
+              <label>Patient ID (optional)<select id="hospital-id-col"></select></label>
+              <label>Patient name (optional)<select id="hospital-name-col"></select></label>
+            </div>
+          </div>
+        </div>
+        <div id="hospital-live-pane" hidden>
+          <p id="hospital-setup" class="support">Start Wardnote with <code>python app.py ui --fhir-base URL</code> to enable a hospital endpoint. Your hospital administrator supplies the URL and read access.</p>
+          <button class="secondary" id="hospital-check">Check endpoint</button>
+          <div class="hospital-pair" id="hospital-lookup" hidden>
+            <label>FHIR resource<select id="hospital-type"></select></label>
+            <label id="hospital-lookup-label">Find by<select id="hospital-find">
+              <option value="direct">Resource ID</option>
+              <option value="patient">Patient ID</option>
+            </select></label>
+            <label id="hospital-direct">Resource ID<input id="hospital-id" autocomplete="off" spellcheck="false" maxlength="64" placeholder="FHIR logical ID"/></label>
+          </div>
+          <div id="hospital-by-patient" hidden>
+            <div class="hospital-query">
+              <label>Patient ID<input id="hospital-patient" autocomplete="off" spellcheck="false" maxlength="64" placeholder="FHIR patient logical ID"/></label>
+              <button class="secondary" id="hospital-search">Find records</button>
+            </div>
+            <label id="hospital-result-label" hidden>Matching record<select id="hospital-result"></select></label>
+          </div>
+        </div>
+        <p id="hospital-status" class="support" role="status" aria-live="polite"></p>
+        <div class="dialog-actions"><button class="secondary" id="hospital-back">Back</button>
+          <button class="primary" id="hospital-import" disabled>Import for review</button></div>
+      </div>
+    </dialog>
+    <dialog id="help-dialog" aria-labelledby="help-title">
+      <div class="modal-head">
+        <h2 id="help-title">Using Wardnote</h2>
+        <button class="icon-btn dismiss" aria-label="Close help">
+          <i data-icon="x"></i>
+        </button>
+      </div>
+      <div class="modal-body help-body">
+        <h3>Extract and inspect</h3>
+        <p>
+          Open a local document or paste text. CSV and JSONL inputs need a text
+          field. Images use Tesseract installed on this laptop.
+        </p>
+        <h3>Review before export</h3>
+        <p>
+          Choose the authorized purpose and compare the source and de-identified
+          views. After approving a record, choose Review evidence for local
+          extraction or AI extraction for the optional provider workflow.
+          Approve quotations separately for each extraction task.
+        </p>
+        <h3>Local session</h3>
+        <p>
+          Uploads are processed by the local Python service using temporary
+          files. Refreshing the page clears imported records and approvals.
+          Exported downloads remain on your device.
+        </p>
+      </div>
+    </dialog>
+    <dialog id="clear-dialog" aria-labelledby="clear-title">
+      <div class="modal-head">
+        <h2 id="clear-title">Clear this session?</h2>
+        <button class="icon-btn dismiss" aria-label="Cancel">
+          <i data-icon="x"></i>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p>Remove the open records and their approvals from this tab.</p>
+        <div class="dialog-actions">
+          <button class="secondary dismiss">Cancel</button
+          ><button class="primary" id="confirm-clear">Clear session</button>
+        </div>
+      </div>
+    </dialog>
+  </body>
+</html>

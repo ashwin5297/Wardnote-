@@ -1,0 +1,6 @@
+# Add one literal per line, including local scripts and spelling variants.
+Navi Mumbai
+Panvel
+KEM
+JJ Hospital
+पनवेल

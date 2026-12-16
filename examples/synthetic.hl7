@@ -1,0 +1,5 @@
+MSH|^~\&|EXAMPLE|TEST|DEMO|LOCAL|202503041045||ORU^R01|TEST01|T|2.5.1
+PID|1||CHART-777^^^DEMO^MR~ALT-42^^^DEMO^PI||Invented^Noma
+OBR|1|||NOTE^Outpatient report
+OBX|1|TX|NOTE^Clinical course||Noma Invented returned for a planned review. The symptoms have improved with oral fluids.||||||F
+OBX|2|FT|PLAN^Follow-up||The assessment was discussed with Noma.\.br\Repeat the examination in two weeks.||||||F

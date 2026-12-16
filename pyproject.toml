@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "india-hospital-deid"
+version = "0.8.1"
+description = "Local clinical text redaction and reviewed exports for pharmaceutical research and AI training"
+requires-python = ">=3.10"
+dynamic = ["dependencies"]
+readme = "README.md"
+
+[project.optional-dependencies]
+ner = ["presidio-analyzer==2.2.360", "spacy>=3.8.2,<3.9"]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+hospital-deid = "app:main"
+hospital-batch-scrub = "batch_scrub:main"
+
+[tool.setuptools]
+packages = ["src"]
+py-modules = ["app", "batch_scrub"]
+
+[tool.setuptools.package-data]
+src = ["wardnote-extract/SKILL.md", "wardnote-pharma/SKILL.md", "web/*.html", "web/*.css", "web/*.js", "web/fonts/*.ttf", "web/fonts/*-OFL.txt"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}
+
+[tool.setuptools.data-files]
+"share/india-hospital-deid" = ["custom_hospital_blocklist.txt"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

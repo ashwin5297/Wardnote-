@@ -1,0 +1,27 @@
+{
+  "resourceType": "Bundle",
+  "type": "document",
+  "id": "illustrative-note",
+  "identifier": {"system": "urn:example:wardnote:document", "value": "demo-document"},
+  "timestamp": "2025-03-05T12:00:00Z",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:3b3a6001-ffee-45f0-884f-daa42c51ef05",
+      "resource": {
+        "resourceType": "Composition", "id": "summary", "status": "final",
+        "type": {"text": "Clinical summary"},
+        "subject": {"reference": "urn:uuid:b00e5b88-a6e6-45e8-b555-6ea50523ec3d"},
+        "date": "2025-03-05T12:00:00Z", "author": [{"display": "Synthetic author"}],
+        "title": "Synthetic discharge note",
+        "section": [{"text": {"status": "generated", "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Demo Patient attended the clinic for review of fatigue. Symptoms improved after oral fluids. Follow up in one week.</p></div>"}}]
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:b00e5b88-a6e6-45e8-b555-6ea50523ec3d",
+      "resource": {
+        "resourceType": "Patient", "id": "demo-patient",
+        "name": [{"use": "official", "given": ["Demo"], "family": "Patient"}]
+      }
+    }
+  ]
+}
