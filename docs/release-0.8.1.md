@@ -39,7 +39,7 @@ The baseline was commit `bddd64f` with 161 tests. This release adds 97 regressio
 | Offline verification in each round | No external requests observed during the monitored workflows. Local HL7 import, browser review, research exports, training JSONL and the AI preview passed. |
 | Supplemental form check | All 960 combinations preserved the medication, dose and denial and excluded both synthetic name components and the supplied ID. |
 
-The form combinations are a separate check from the pytest count. The GitHub workflow includes both. Hosted CI has yet to run.
+The form combinations are a separate check from the pytest count. The [GitHub Actions workflow](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml) runs both checks and installs English OCR support for the synthetic report test.
 
 ## Boundaries
 
