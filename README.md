@@ -116,7 +116,9 @@ Automated checks can miss names, local spellings and rare combinations of clinic
 
 **Upgrading from 0.8.1 or earlier?** Prepare a fresh batch from the originals. Terminal review now requires `--source` with the original file or folder. [Try the synthetic example](docs/user-guide.md#try-it-with-the-synthetic-visits)
 
-## Help improve coverage
+## Share Wardnote or contribute
+
+To introduce Wardnote to a colleague, share the [illustrated overview](docs/wardnote-social.png) or [walk through two synthetic examples](docs/clinical-examples.md).
 
 Does your hospital use a different form layout or language? [Report a missed identifier or an incorrect redaction](https://github.com/ashwin5297/Wardnote-/issues/new) using a fully invented example. Include the language, what should be masked and which clinical details should remain. [Sample test cases](examples/synthetic-site.jsonl) show how to describe both. Never post patient data, hospital screenshots or credentials.
 
