@@ -5,10 +5,20 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "india-hospital-deid"
 version = "0.9.0"
-description = "Local clinical text redaction and reviewed exports for pharmaceutical research and AI training"
+description = "Wardnote helps hospitals de-identify clinical notes locally and review medication evidence and MedGemma training data."
+keywords = [
+    "clinical-nlp", "de-identification", "phi-redaction", "patient-privacy",
+    "health-informatics", "fhir", "hl7", "medgemma", "india",
+]
 requires-python = ">=3.10"
 dynamic = ["dependencies"]
 readme = "README.md"
+
+[project.urls]
+Homepage = "https://github.com/ashwin5297/Wardnote-"
+Documentation = "https://github.com/ashwin5297/Wardnote-/blob/main/docs/user-guide.md"
+Examples = "https://github.com/ashwin5297/Wardnote-/blob/main/docs/clinical-examples.md"
+Issues = "https://github.com/ashwin5297/Wardnote-/issues"
 
 [project.optional-dependencies]
 ner = ["presidio-analyzer==2.2.360", "spacy>=3.8.2,<3.9"]

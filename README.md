@@ -1,14 +1,33 @@
-# Wardnote
+# Wardnote · Clinical text de-identification
 
-[![Synthetic release checks](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml)
+Wardnote is an open-source Python tool for finding and redacting protected health information (PHI) in clinical notes. Hospital teams can compare each note with its source on a laptop, then export approved medication evidence for research or training data for medical language models such as MedGemma.
 
-De-identify clinical notes on your laptop, review flagged identifiers and export medication evidence or MedGemma training data. Wardnote supports Indian and international identifiers, FHIR R4 and HL7 v2.
+**[See example results](docs/clinical-examples.md)** · [Download ZIP](https://github.com/ashwin5297/Wardnote-/archive/refs/heads/main.zip) · [Quick start](#quick-start) · [User guide](docs/user-guide.md)
 
-[Download ZIP](https://github.com/ashwin5297/Wardnote-/archive/refs/heads/main.zip) · [Quick start](#quick-start) · [User guide](docs/user-guide.md) · [Hospital connectors](docs/regional-hims.md)
+**Review offline after setup.** No GPU, API key or paid AI subscription is required. Every record starts unreviewed. Automated detection can miss identifiers, so [check the safeguards](#before-using-real-data) before working with patient records.
 
-**Every imported note starts unreviewed.** After installation, you can review records and export files offline without a GPU, an AI subscription or an API key. Start with synthetic notes. Automated masking can miss identifying details, so [review the safeguards](#before-using-real-data) before using patient records.
+[![Synthetic release checks](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml) · [Python 3.10+](#quick-start) · [Apache 2.0](LICENSE)
+
+## What Wardnote keeps and masks
+
+In this synthetic example, `500` appears twice. After a reviewer confirms the dose, the chart number is masked and the prescription stays readable.
+
+| Original | After review |
+| --- | --- |
+| Name: Fiction Example | Name: `<PERSON>` |
+| UHID: 500 | UHID: `<UHID>` |
+| metformin 500 mg | metformin 500 mg |
+
+[Try this example](#try-a-review) or [see the medication evidence and MedGemma exports](docs/clinical-examples.md).
 
 ![Wardnote showing a synthetic discharge summary with the patient name, hospital ID, dates and facility masked while the dose and clinical course remain visible](docs/wardnote-review.png)
+
+## Find your workflow
+
+- **Hospitals and health informatics teams** can [import electronic health records](docs/regional-hims.md) from supported FHIR R4 documents, HL7 v2 messages and CSV exports, or review notes from PDFs and scanned images.
+- **Teams in India** can check for Aadhaar, ABHA, PAN and hospital identifiers, then [test local names, scripts and ward templates](docs/user-guide.md#test-local-templates).
+- **Pharmaceutical researchers** can [review medication evidence](docs/clinical-examples.md#medication-evidence) with the original wording about doses, adverse events and uncertainty.
+- **Clinical NLP and medical AI teams** can [prepare conversational JSONL](docs/clinical-examples.md#medgemma-training-example) for note generation or clinical information extraction.
 
 ## Quick start
 
@@ -96,6 +115,10 @@ Automated checks can miss names, local spellings and rare combinations of clinic
 - [Test the installation and 960 synthetic form layouts](docs/user-guide.md#run-the-tests) · [Check your own synthetic templates](docs/user-guide.md#test-local-templates) · [Version 0.9 changes](docs/release-0.9.md)
 
 **Upgrading from 0.8.1 or earlier?** Prepare a fresh batch from the originals. Terminal review now requires `--source` with the original file or folder. [Try the synthetic example](docs/user-guide.md#try-it-with-the-synthetic-visits)
+
+## Help improve coverage
+
+Does your hospital use a different form layout or language? [Report a missed identifier or an incorrect redaction](https://github.com/ashwin5297/Wardnote-/issues/new) using a fully invented example. Include the language, what should be masked and which clinical details should remain. [Sample test cases](examples/synthetic-site.jsonl) show how to describe both. Never post patient data, hospital screenshots or credentials.
 
 ## License
 
