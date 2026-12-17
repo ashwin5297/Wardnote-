@@ -14,29 +14,39 @@ def redact_pdf(path, destination, scrubber):
     return raw, review.clean, review.hits
 
 
+def page_text(source):
+    if source.needs_pass or not source.is_pdf or not 1 <= len(source) <= 250:
+        raise InputProblem("Expected an unencrypted text PDF.")
+    text, positions = [], []
+    for page in source:
+        if (any(op != "fill-text" for op, *_ in page.get_bboxlog())
+                or page.first_annot or page.first_widget or page.get_links()):
+            raise InputProblem("PDF blackout supports plain text pages only.")
+        if page.rect.get_area() * 4 > 25_000_000:
+            raise InputProblem("PDF page too large to render locally.")
+        start = len(text)
+        for block in page.get_text("rawdict")["blocks"]:
+            for line in block.get("lines", []):
+                for span in line["spans"]:
+                    for char in span["chars"]:
+                        text.append(char["c"])
+                        positions.extend([(page.number, char["bbox"])] * len(char["c"]))
+                text.append("\n")
+                positions.append(None)
+        if not "".join(text[start:]).strip():
+            raise InputProblem("Empty or scanned PDF page.")
+    raw = "".join(text)
+    return raw, positions
+
+
+def source_text(path):
+    with pdf.open(path) as source:
+        return page_text(source)[0]
+
+
 def reviewed_pdf(path, destination, review_record):
     with pdf.open(path) as source, pdf.open() as clean:
-        if source.needs_pass or not source.is_pdf or not 1 <= len(source) <= 250:
-            raise InputProblem("Expected an unencrypted text PDF.")
-        text, positions = [], []
-        for page in source:
-            if (any(op != "fill-text" for op, *_ in page.get_bboxlog())
-                    or page.first_annot or page.first_widget or page.get_links()):
-                raise InputProblem("PDF blackout supports plain text pages only.")
-            if page.rect.get_area() * 4 > 25_000_000:
-                raise InputProblem("PDF page too large to render locally.")
-            start = len(text)
-            for block in page.get_text("rawdict")["blocks"]:
-                for line in block.get("lines", []):
-                    for span in line["spans"]:
-                        for char in span["chars"]:
-                            text.append(char["c"])
-                            positions.extend([(page.number, char["bbox"])] * len(char["c"]))
-                    text.append("\n")
-                    positions.append(None)
-            if not "".join(text[start:]).strip():
-                raise InputProblem("Empty or scanned PDF page.")
-        raw = "".join(text)
+        raw, positions = page_text(source)
         review = review_record({"text": raw})
         if review.blocked:
             raise InputProblem("Resolve privacy findings before PDF export.")

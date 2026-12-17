@@ -54,6 +54,8 @@ const categories = {
   ADDRESS: "Address",
   PAN: "PAN",
   PRIVATE: "Identifier",
+  AGE: "Age in identifying context",
+  DESCRIPTOR: "Potentially identifying description",
   URL: "URL",
   ORGANIZATION: "Organization",
 };
@@ -84,9 +86,10 @@ const taskDescriptions = {
   medications: "Pair each reviewed note with verified medication evidence for AI training.",
   pharma: "Export selected medication, safety and outcome quotations for research.",
 };
-const ready = (doc) => Boolean(doc.row.candidate && doc.approvals[task]?.row);
+const ready = (doc) => Boolean(doc.row.candidate && doc.approvals[task]?.approval && doc.approvals[task]?.row);
 function reviewReceipt(doc) {
-  return { ranges: doc.row.ranges, receipt: doc.row.receipt };
+  return { task, note: doc.row.clean, known: knownIdentifiers(doc), ranges: doc.row.ranges,
+    inspection: doc.row.inspection, approval: doc.approvals[task]?.approval };
 }
 const approvedRows = () => entries.filter(ready);
 function knownIdentifiers(doc) {
@@ -181,7 +184,7 @@ function statusFor(doc) {
   if (doc.row.blocked) return "Blocked";
   if (doc.row.issue) return "Excluded";
   if (ready(doc)) return "Approved";
-  return doc.approved ? "Needs evidence" : "Needs review";
+  return doc.approved ? "Needs evidence" : "Unreviewed";
 }
 function selectRecord(index) {
   selected = index;
@@ -222,7 +225,11 @@ function renderReader(doc) {
   }
   $("source-warning").hidden = view === "clean";
   $("copy").hidden = view !== "clean";
-  $("copy").disabled = r.blocked || !!r.issue;
+  $("copy").disabled = !ready(doc);
+  $("copy").title = ready(doc)
+    ? (task === "pharma" ? "Copy approved quotations only" : "Copy approved note")
+    : "Finish review for this task before copying";
+  $("copy").setAttribute("aria-label", $("copy").title);
   $("safety").hidden = !r.blocked && !r.questions.length;
   $("safety").classList.toggle("blocked", r.blocked);
   $("resolve-open").hidden = !r.questions.length;
@@ -318,14 +325,14 @@ function renderReader(doc) {
       ? "Included in this export."
       : doc.approved
         ? "Check the suggested quotations."
-        : "Check the text before approving.";
+        : "Compare with the original before release.";
   $("review-hint").replaceChildren(
     icon(doc.approved ? "check" : "eye"),
     document.createTextNode(message),
   );
-  $("ai-open").disabled = !doc.approved || !r.candidate;
+  $("ai-open").disabled = !doc.approved || !r.candidate || !$("ai-provider").options.length;
   $("ai-open").title = doc.approved
-    ? "Check a copy before sharing with AI"
+    ? "Choose individual passages for an approved destination"
     : "Approve this record to enable AI extraction";
   $("approve").disabled = !r.candidate;
   $("evidence-open").hidden = task === "notes" || !doc.approved;
@@ -333,7 +340,7 @@ function renderReader(doc) {
   $("approve").className = $("evidence-open").hidden ? "primary" : "secondary";
   $("approve").replaceChildren(
     icon("check"),
-    document.createTextNode(doc.approved ? "Undo approval" : "Approve record"),
+    document.createTextNode(doc.approved ? "Undo approval" : "Compare & approve"),
   );
 }
 function render() {
@@ -628,22 +635,73 @@ for (const mode of ["clean", "source", "fields"]) {
   };
 }
 $("copy").onclick = async () => {
-  if (!current()?.row.candidate) return;
+  const doc = current();
+  if (!doc || view !== "clean" || !ready(doc)) return;
+  const contents = task === "pharma" ? JSON.stringify(doc.approvals[task].row, null, 2) : doc.row.clean;
   try {
-    await navigator.clipboard.writeText(current().row.clean);
-    notify("De-identified text copied.");
+    await navigator.clipboard.writeText(contents);
+    notify("Approved text copied. Clipboard history can persist after clearing the session.");
   } catch {
-    notify(
-      "Clipboard access is unavailable. Select the de-identified text and copy it manually.",
-    );
+    notify("Clipboard unavailable. Use the approved export.");
   }
+};
+const comparison = $("compare-dialog");
+let comparing = null;
+comparison.addEventListener("close", () => {
+  comparing = null;
+  $("compare-source").textContent = "";
+  $("compare-output").textContent = "";
+  $("compared").checked = false;
+  $("compare-confirm").disabled = true;
+});
+$("compared").onchange = () => {
+  $("compare-confirm").disabled = !$("compared").checked;
 };
 $("approve").onclick = () => {
   const doc = current();
   if (!doc?.row.candidate) return;
-  if (doc.approved) delete doc.approvals[task];
-  else doc.approvals[task] = task === "notes" ? { row: doc.row.candidate } : {};
-  render();
+  if (doc.approved) {
+    delete doc.approvals[task];
+    render();
+    return;
+  }
+  comparing = {doc, row: doc.row, task};
+  $("compare-task").textContent = taskNames[task] + " · Unreviewed";
+  $("compare-source").textContent = doc.row.parts.map(([a, b]) => a + b).join("") + doc.row.tail;
+  $("compare-output").textContent = doc.row.clean;
+  $("compare-error").textContent = "";
+  $("compared").checked = false;
+  $("compare-confirm").disabled = true;
+  comparison.showModal();
+  comparison.scrollTop = 0;
+  $("compare-source").scrollTop = 0;
+  $("compare-output").scrollTop = 0;
+};
+$("compare-confirm").onclick = async () => {
+  const request = comparing;
+  const active = () => comparison.open && request && request === comparing &&
+    request.doc === current() && request.row === current().row && request.task === task;
+  if (!active() || !$("compared").checked) return;
+  $("compare-confirm").disabled = true;
+  $("compared").disabled = true;
+  try {
+    const response = await fetch("/api/review/compare", {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "X-Wardnote-Request": "review"},
+      body: JSON.stringify({...reviewReceipt(request.doc), compared: true, source: $("compare-source").textContent}),
+    });
+    const result = await response.json();
+    if (!response.ok || !result.approval) throw Error(result.error || "Review failed.");
+    if (!active()) return;
+    request.doc.approvals[task] = result;
+    comparison.close();
+    render();
+  } catch (error) {
+    if (active()) $("compare-error").textContent = error.message;
+  } finally {
+    $("compared").disabled = false;
+    if (active()) $("compare-confirm").disabled = !$("compared").checked;
+  }
 };
 $("export").onclick = () => {
   const rows = approvedRows().map((doc) => doc.approvals[task]);

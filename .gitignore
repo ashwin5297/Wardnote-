@@ -16,6 +16,7 @@
 !/examples/
 !/examples/synthetic.jsonl
 !/examples/synthetic-pharma.jsonl
+!/examples/synthetic-site.jsonl
 !/src/web/
 !/src/web/*.html
 !/src/web/*.css

@@ -4,7 +4,7 @@ async function evidenceRequest(action, doc, extra = {}) {
   const response = await fetch("/api/evidence/" + action, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Wardnote-Request": "review" },
-    body: JSON.stringify({ task, note: doc.row.clean, ...reviewReceipt(doc), ...extra }),
+    body: JSON.stringify({ ...reviewReceipt(doc), ...extra }),
   });
   const data = await response.json();
   if (!response.ok) throw Error(data.error || "Could not review the evidence.");
@@ -114,7 +114,7 @@ const reviewEvidence = (() => {
       const output = await evidenceRequest("approve", doc, {
         facts, record: selected + 1, known: knownIdentifiers(doc), confirmed: true,
       });
-      doc.approvals[task] = output;
+      doc.approvals[task] = { ...output, approval: doc.approvals[task].approval };
       dialog.close();
       render();
     } catch (error) {

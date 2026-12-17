@@ -96,7 +96,7 @@ def test_hl7_messages_have_independent_identities_and_keep_clinical_text(tmp_pat
     assert len(lines) == 2
     for line, chart in zip(lines, ["CHART-777", "CHART-778"]):
         alias = person_alias(key.read_bytes(), "Noma Invented", chart)
-        assert json.loads(line)["conversations"][1]["content"].count(alias) == 2
+        assert json.loads(line)["text"].count(alias) == 2
         assert all(s not in line for s in ("Noma", "ALT-42", "CHART-", "MSH|", "TEST01"))
 
 

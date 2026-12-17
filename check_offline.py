@@ -53,10 +53,13 @@ def main():
     note = row["clean"]
     require(row["candidate"] and drug in note and all(value not in note for value in
             ("Fiction", "Jamie", "1990", "UHID: 500")), "Clinical value retained and identifying fields removed")
-    preview = ai.check(note, [["UHID", "500"]], scrubber, b"synthetic", "pharma", exempt=row["ranges"])
+    selected = [i for i, passage in enumerate(evidence.passages(note)) if drug in passage]
+    excerpt, ranges = ai.excerpts(note, selected, row["ranges"])
+    preview = ai.check(excerpt, [["UHID", "500"]], scrubber, b"synthetic", "pharma", exempt=ranges)
     require("preview" in preview and "ticket" in preview and drug in preview["preview"]
-            and "preview" not in ai.check(note + " demo@example.invalid", [], scrubber, b"synthetic"),
-            "Local AI preview allows reviewed values and blocks a new contact")
+            and denial not in preview["preview"] and "UHID" not in preview["note"]
+            and "preview" not in ai.check(excerpt + " demo@example.invalid", [], scrubber, b"synthetic"),
+            "Local preview restricts text to selected passages and blocks a new contact")
     facts = evidence.suggest(note, "pharma")
     require(facts["reported_events"] == [denial], "Medication evidence preserves a denial")
     with TemporaryDirectory(prefix="wardnote-check-") as folder:
@@ -75,11 +78,12 @@ def main():
             require(not pdf[0].get_text() and pixels and max(pixels) < 20,
                     "PDF blackout covers the synthetic name and removes selectable text")
         staged = json.loads((output / "candidates.jsonl").read_bytes())
-        assistant = staged["conversations"][1]["content"]
+        require(staged["status"] == "unreviewed" and "conversations" not in staged, "Staged text requires review")
+        assistant = staged["text"]
         verified, = release.read_manifest(output)
         require(drug in assistant and "Jamie" not in assistant and
                 verified["fingerprint"] == release.fingerprint(assistant, verified["ranges"]),
-                "Training candidate matches its audit")
+                "Unreviewed text matches its audit")
         exported = reviewed_output(assistant, "pharma", evidence.suggest(assistant, "pharma"), scrubber)
         require(denial in exported["csv"] and "Jamie" not in exported["csv"], "Research CSV checked locally")
     require(not attempted, "No outbound Python socket operations detected in this check")

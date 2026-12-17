@@ -130,7 +130,7 @@ def test_live_read_from_review_through_binary(binary_type):
         code, result = request(server, "POST", "/api/hims/read", '{"id":"doc-1","type":"DocumentReference"}')
         assert code == 200
         row, = result["rows"]
-        assert row["candidate"]["conversations"][1]["content"] == NOTE.decode().replace("Example Person", "<PERSON>")
+        assert row["candidate"]["text"] == NOTE.decode().replace("Example Person", "<PERSON>")
         assert trace == [("GET", "/r4/" + p) for p in ("metadata", "metadata", "DocumentReference/doc-1", "Binary/b1")]
 
 
@@ -323,7 +323,7 @@ def test_browser_patient_lookup_and_hl7_import():
             pytest.skip("Install Chromium for the hospital browser test.")
         browser = runtime.chromium.launch(executable_path=exe)
         try:
-            with hospital(search_routes()) as (client, trace), serving(ReviewServer(0, Scrubber(), "eng", fhir=client)) as server:
+            with hospital(search_routes()) as (client, trace), serving(ReviewServer(0, Scrubber(), "eng", fhir=client, allowed_chat=["Claude"])) as server:
                 page = browser.new_page(viewport={"width": 390, "height": 844})
                 page.set_default_timeout(5000)
                 expect = playwright.expect
@@ -355,7 +355,11 @@ def test_browser_patient_lookup_and_hl7_import():
                 page.locator("#hospital-import").click()
                 expect(page.locator("#note")).to_contain_text("<PERSON> returned")
                 page.locator("#approve").click()
+                page.locator("#compared").check()
+                page.locator("#compare-confirm").click()
                 page.locator("#ai-open").click()
+                page.locator("#ai-passages label").filter(has_text="fluids").click()
+                page.locator("#ai-check").click()
                 expect(page.locator("#ai-share")).to_be_visible()
                 preview = page.locator("#ai-preview").input_value()
                 assert "Noma" not in preview and "CHART" not in preview and "fluids" in preview

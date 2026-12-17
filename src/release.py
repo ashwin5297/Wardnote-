@@ -8,7 +8,48 @@ from .json_input import read_json
 from . import ai
 from .scrubber import InputProblem, scrub_record
 
-VERSION = 3
+VERSION = 4
+
+
+def unreviewed(note):
+    # Staging files must never double as a trainable conversation dataset.
+    return {"status": "unreviewed", "text": note.strip()}
+
+
+def source_digest(row, salt):
+    """Include identity hints even when the same template is used for many patients."""
+    payload = json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(bytes.fromhex(salt) + payload.encode("utf-8")).hexdigest()
+
+
+def _signed(secret, *values):
+    payload = json.dumps([VERSION, *values], separators=(",", ":"), ensure_ascii=False)
+    return hmac.digest(secret, payload.encode(), "sha256").hex()
+
+
+def inspection(secret, source, note, known, ranges):
+    return _signed(secret, "inspection", source, note, known, ranges)
+
+
+def _matches(value, expected):
+    return isinstance(value, str) and value.isascii() and hmac.compare_digest(value, expected)
+
+
+def review_token(secret, data, *, comparing=False):
+    """Tie a local comparison to one eligible revision, identity context and task."""
+    task = data.get("task")
+    if task not in ("notes", "clinical", "medications", "pharma"):
+        raise InputProblem("Choose a review task.")
+    note, known, ranges = (data.get(key) for key in ("note", "known", "ranges"))
+    stamp = data.get("inspection")
+    token = _signed(secret, "approval", stamp, task, note, known, ranges)
+    if comparing:
+        if data.get("compared") is not True or not _matches(
+                stamp, inspection(secret, data.get("source"), note, known, ranges)):
+            raise InputProblem("Compare the current source and output before approving.")
+    elif not _matches(data.get("approval"), token):
+        raise InputProblem("Approve this version for the selected task first.")
+    return token
 
 
 @dataclass
@@ -45,29 +86,12 @@ def fingerprint(note, ranges):
     return hashlib.sha256(json.dumps([VERSION, note, ranges], ensure_ascii=False).encode()).hexdigest()
 
 
-def receipt(secret, note, ranges):
-    # Never trust an arbitrary browser-supplied exemption. Bind occurrence
-    # positions to the exact approved text and this running server.
-    return hmac.digest(secret, fingerprint(note, ranges).encode(), "sha256").hex()
-
-
-def verified_ranges(body, secret):
-    ranges = body.get("ranges", [])
-    if not ranges:
-        return ()
-    signature = body.get("receipt")
-    if (not isinstance(signature, str) or not signature.isascii() or
-            not hmac.compare_digest(signature, receipt(secret, body.get("note"), ranges))):
-        raise InputProblem("The reviewed text changed. Check the record again.")
-    return ranges
-
-
 def read_manifest(folder):
     path = folder / "deid_audit_report.json"
     if not path.is_file():
         raise InputProblem("Incomplete batch. Import the source files again.")
     data = read_json(path.read_bytes())
-    if (not isinstance(data, dict) or data.get("review_version") != VERSION
+    if (not isinstance(data, dict) or data.get("review_version") != VERSION or data.get("status") != "unreviewed"
             or not isinstance(data.get("verified_rows"), list)):
         raise InputProblem("This batch predates the current checks. Import the original files again.")
     return data["verified_rows"]

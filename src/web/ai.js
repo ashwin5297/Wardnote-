@@ -19,7 +19,6 @@
   };
   let revision = 0,
     checked = null,
-    suggestion = null,
     result = null,
     sending = false;
 
@@ -30,7 +29,7 @@
         "Content-Type": "application/json",
         "X-Wardnote-Request": "review",
       },
-      body: JSON.stringify({ ...data, profile: profile() }),
+      body: JSON.stringify({ ...data, profile: profile(), provider: $("ai-provider").value }),
     });
     const out = await response.json();
     if (!response.ok)
@@ -42,10 +41,8 @@
   function resetPreview() {
     revision++;
     checked = null;
-    suggestion = null;
     result = null;
     $("ai-share").hidden = true;
-    $("ai-mask").hidden = true;
     $("ai-confirm").checked = false;
     $("ai-transfer").disabled = true;
     $("ai-link").hidden = true;
@@ -90,33 +87,36 @@
       ? "The response contains material absent from the approved record."
       : "Check the evidence before including it in this dataset.";
   }
+  function selectedPassages() {
+    return Array.from($("ai-passages").querySelectorAll("input:checked"), item => Number(item.value));
+  }
+  function changed() {
+    resetPreview();
+    const count = selectedPassages().length;
+    const total = $("ai-passages").childElementCount;
+    $("ai-check").disabled = !count || count === total;
+    $("ai-status").textContent = total < 2 || count === total
+      ? "Sharing a whole note is disabled. Use local extraction or choose fewer passages."
+      : count + " selected. Check privacy before sharing.";
+  }
   async function scan() {
     resetPreview();
     const version = revision,
       doc = current();
     if (!doc?.approved || !dialog.open) return;
     $("ai-status").textContent = "Checking on this laptop…";
-    // These values are used solely by the loopback privacy check. The provider
-    // adapter accepts only the checked note and static skill instructions.
-    const known = knownIdentifiers(doc);
     try {
-      const note = $("ai-draft").value;
-      const data = await api("check", {
-        note, known, ...(note === doc.row.clean ? reviewReceipt(doc) : {}),
-      });
+      const data = await api("check", { ...reviewReceipt(doc), selected: selectedPassages() });
       if (version !== revision || !dialog.open) return;
       const counts = Object.entries(data.findings);
       if (counts.length) {
-        suggestion = data.suggested;
-        $("ai-mask").hidden = false;
         $("ai-status").textContent =
           "Sharing blocked. Possible identifiers: " +
           counts.map(([k, n]) => k + " × " + n).join(", ") +
-          ". Edit the note or apply the suggested redactions.";
+          ". Return to the review desk to redact the record.";
         return;
       }
       checked = data;
-      $("ai-draft").value = data.note;
       $("ai-preview").value = data.preview;
       $("ai-share").hidden = false;
       destination();
@@ -134,46 +134,49 @@
   $("ai-open").onclick = async () => {
     if (!current()?.approved) return;
     resetPreview();
-    $("ai-draft").value = current().row.clean;
     const pharma = profile() === "pharma";
     $("ai-title").textContent = pharma ? "AI medication extraction" : "AI extraction";
     const archive = pharma ? "wardnote-pharma.zip" : "wardnote-extract.zip";
     $("ai-skill").href = "/" + archive;
     $("ai-skill").download = archive;
-    const selector = $("ai-provider");
-    selector.replaceChildren(
-      new Option("ChatGPT · existing chat", "ChatGPT"),
-      new Option("Claude · existing chat", "Claude"),
-    );
+    if (!$("ai-provider").options.length) return;
+    const version = revision;
+    $("ai-check").disabled = true;
+    $("ai-provider").disabled = true;
+    $("ai-passages").replaceChildren();
     dialog.showModal();
-    const doc = current();
-    // The copy/paste route works even if API credentials have not been set up.
-    scan();
     try {
-      const res = await fetch("/api/ai/options");
-      if (!res.ok) return;
-      const { providers } = await res.json();
-      if (dialog.open && doc === current()) {
-        for (const [name, model] of Object.entries(providers))
-          selector.add(new Option(name + " API · " + model, name));
+      const data = await api("passages", reviewReceipt(current()));
+      if (!dialog.open || version !== revision) return;
+      $("ai-provider").disabled = false;
+      data.passages.forEach((passage, index) => {
+        const label = el("label", "evidence-item");
+        const box = el("input");
+        box.type = "checkbox";
+        box.value = String(index);
+        box.onchange = changed;
+        label.append(box, el("span", "", passage));
+        $("ai-passages").append(label);
+      });
+      changed();
+    } catch (error) {
+      if (version === revision) {
+        $("ai-provider").disabled = false;
+        $("ai-status").textContent = error.message;
       }
-    } catch {
-      /* Leave the two subscription choices available. */
     }
   };
+  // No hosted service, including clipboard-based chat, is enabled by default.
+  fetch("/api/ai/options").then(response => response.json()).then(({providers}) => {
+    for (const [name, model] of Object.entries(providers)) {
+      const label = Object.hasOwn(sites, name) ? name + " · existing chat" : name + " API · " + model;
+      $("ai-provider").add(new Option(label, name));
+    }
+    $("ai-open").hidden = !$("ai-provider").options.length;
+    if (current()) renderReader(current());
+  }).catch(() => { $("ai-open").hidden = true; });
   $("ai-check").onclick = scan;
-  $("ai-mask").onclick = () => {
-    if (suggestion !== null) {
-      $("ai-draft").value = suggestion;
-      scan();
-    }
-  };
-  $("ai-draft").oninput = () => {
-    resetPreview();
-    $("ai-status").textContent =
-      "Text changed. Check privacy again before sharing.";
-  };
-  $("ai-provider").onchange = destination;
+  $("ai-provider").onchange = changed;
   $("ai-confirm").onchange = () => {
     $("ai-transfer").disabled = !checked || !$("ai-confirm").checked || sending;
   };
@@ -288,7 +291,7 @@
   });
   dialog.addEventListener("close", () => {
     resetPreview();
-    $("ai-draft").value = "";
+    $("ai-passages").replaceChildren();
     $("ai-link").removeAttribute("href");
   });
 })();

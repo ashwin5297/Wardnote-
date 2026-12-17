@@ -101,6 +101,27 @@ PATIENT_STATEMENT = re.compile(
 
 TITLE = re.compile(r"\b(?:Mr|Mrs|Ms|Shri|Smt|Dr)\.?[ \t]+([A-Z][a-zA-Z'-]*(?:[ \t]+[A-Z][a-zA-Z'-]*){0,3})")
 POSSIBLE_NAME = re.compile(r"(?<!\w)[A-Z][a-z]{1,30}(?: +[A-Z][a-z]{1,30}){1,3}\b")
+# These are review cues. They are deliberately narrower than a general
+# language model. A reviewer must still compare every source and output.
+UPPER_NAME = re.compile(r"(?<!\w)[A-Z]{2,}(?:[ \t]+[A-Z]{2,}){1,3}\b")
+LOWER_NAME = re.compile(
+    r"(?:(?<=^)|(?<=[.!?]\x20)|(?<=patient )|(?<=Patient )|(?<=Mr\. )|(?<=Ms\. )|(?<=Dr\. ))"
+    r"[a-z]{2,}(?:[ \t]+[a-z]{2,}){1,2}?"
+    r"(?=[ \t]*(?:$|,|(?:presented|attended|arrived|visited|returned|reported|was|is|"
+    r"admitted|came|complained|underwent|received|aged|has|denies|had|developed|"
+    r"continues|followed|went|lives|spoke|called|takes|requires|suffers|discharged)\b))", re.M)
+DEVANAGARI_NAME = re.compile(r"(?:(?<=^)|(?<=[.।!?] )|(?<=मरीज )|(?<=रोगी ))[\u0900-\u0963]{2,}[ \t]+[\u0900-\u0963]{2,}", re.M)
+AGE = re.compile(r"\b(?:aged?\s*[:=-]?\s*([1-9]\d{0,2})\b|([1-9]\d{0,2})[ -]*(?:years?[ -]*old\b|y/?o\b|yrs?\b|वर्ष))", re.I)
+WORK = re.compile(r"\b(?:occupation|profession|retired|employed|works? as|working as|only|sole|"
+                  r"pilot|surgeon|keeper|mayor|teacher|judge|artist|driver|engineer|farmer|musician)\b", re.I)
+# A profession can identify a person even when the age itself is removed.
+# Ask about the complete descriptor, leaving the clinical predicate visible.
+DESCRIPTOR = re.compile(
+    r"[ \t]+(?!(?:patient|woman|man|male|female|child|boy|girl|infant|with|on|who|has|was|is|"
+    r"presented|attended|diagnosed|admitted)\b)"
+    r"([a-z][a-z'-]*(?:[ \t]+[a-z][a-z'-]*){0,4}?)"
+    r"(?=,|[ \t]+(?:presented|attended|arrived|visited|returned|reported|with|from|was|is|"
+    r"came|has|had|complained|developed|underwent|received|denies)\b)", re.I)
 HEADINGS = {"patient name", "patient id", "date of birth", "birth date", "father name", "mother name",
             "spouse name", "guardian name", "adverse reactions", "clinical course", "discharge plan",
             "review date", "blood pressure", "heart rate", "chief complaints", "medical history",
@@ -111,11 +132,17 @@ HEADINGS = {"patient name", "patient id", "date of birth", "birth date", "father
 
 
 def possible_names(text):
-    for m in POSSIBLE_NAME.finditer(text):
-        if ((m[0].casefold() in HEADINGS or CLINICAL_HEADER.fullmatch(m[0]) or re.fullmatch(VISIT_LABEL, m[0], re.I))
-                and re.match(r"\.?[ \t]*(?:[:：=]|\r?\n|$)", text[m.end():m.end()+32])):
-            continue
-        yield m
+    for pattern in (POSSIBLE_NAME, UPPER_NAME, LOWER_NAME, DEVANAGARI_NAME):
+        for m in pattern.finditer(text):
+            if ((m[0].casefold() in HEADINGS or CLINICAL_HEADER.fullmatch(m[0])
+                 or re.fullmatch(COLUMN, m[0] + ":", re.I))
+                    and re.match(r"\.?[ \t]*(?:[:：=]|\r?\n|$)", text[m.end():m.end()+32])):
+                continue
+            if pattern is LOWER_NAME and m[0].split()[0] in ("the", "no", "a", "an", "this"):
+                continue
+            if pattern is DEVANAGARI_NAME and re.match(COLUMN, text[m.start():m.end()+50], re.I):
+                continue
+            yield m
 
 
 CATEGORIES = {"LOCATION", "PERSON", "ORGANIZATION"}
@@ -217,6 +244,8 @@ def ambiguous(text, hit):
     left = text[max(0, hit.start-48):hit.start]
     right = text[hit.end:hit.end+32]
     value = text[hit.start:hit.end]
+    if hit.kind in ("AGE", "DESCRIPTOR"):
+        return True
     if hit.kind == "PIN":
         return not re.search(r"\b(?:pin(?: code)?|postal(?: code)?|zip)[ :#=-]*$", left, re.I)
     if hit.kind in ("UHID", "ADDRESS") and value.isdigit():
@@ -320,6 +349,13 @@ class Scrubber:
                 matches.extend(Match(*m.span(), kind, score) for m in pattern.finditer(text))
         matches.extend(Match(start, end, "PRIVATE", 1.0) for start, end in manual_spans(text, manual_terms))
         matches.extend(Match(*m.span(1), "PERSON", .6) for m in TITLE.finditer(text))
+        employment = bool(WORK.search(text))
+        for age in AGE.finditer(text):
+            descriptor = DESCRIPTOR.match(text, age.end())
+            if descriptor:
+                matches.append(Match(*descriptor.span(1), "DESCRIPTOR", .5))
+            if descriptor or employment or int(age[age.lastindex]) >= 90:
+                matches.append(Match(*age.span(age.lastindex), "AGE", .5))
         if self.analyzer:
             matches.extend(Match(m.start, m.end, m.entity_type, m.score) for m in
                            self.analyzer.analyze(text=text, entities=sorted(CATEGORIES), language="en"))
@@ -328,7 +364,7 @@ class Scrubber:
             # A second check independently catches residual capitalized names.
             definite = iter(sorted(matches, key=lambda hit: hit.start))
             hit = next(definite, None)
-            for m in possible_names(text):
+            for m in sorted(possible_names(text), key=lambda m: (m.start(), -m.end())):
                 while hit and hit.end <= m.start():
                     hit = next(definite, None)
                 if not hit or m.end() <= hit.start:

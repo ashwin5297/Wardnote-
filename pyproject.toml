@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "india-hospital-deid"
-version = "0.8.1"
+version = "0.9.0"
 description = "Local clinical text redaction and reviewed exports for pharmaceutical research and AI training"
 requires-python = ">=3.10"
 dynamic = ["dependencies"]

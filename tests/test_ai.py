@@ -60,31 +60,49 @@ def test_provider_boundary_and_exact_body(monkeypatch, provider, profile):
         def close(self):
             pass
     monkeypatch.setattr(http.client, "HTTPSConnection", Connection)
-    server = ReviewServer(0, Scrubber(), "eng", {provider: ("synthetic-key", "fixture-model")})
+    server = ReviewServer(0, Scrubber(), "eng", {provider: ("synthetic-key", "fixture-model")},
+                          allowed_chat=["Claude"])
     thread = threading.Thread(target=server.serve_forever)
     thread.start()
     def post(path, body):
         with_conn = http.client.HTTPConnection(*server.server_address, timeout=4)
         try:
-            with_conn.request("POST", "/api/ai/" + path, json.dumps(body),
+            target = path if path.startswith("/") else "/api/ai/" + path
+            with_conn.request("POST", target, json.dumps(body),
                               {"X-Wardnote-Request": "review"})
             resp = with_conn.getresponse()
             return resp.status, json.load(resp)
         finally:
             with_conn.close()
     try:
-        status, blocked = post("check", {"note": sentences + " Demo@private.invalid", "known": [], "profile": profile})
-        assert status == 200 and "preview" not in blocked
-        status, ok = post("check", {"profile": profile, "note": sentences, "known": [["UHID", "Secret-42"]],
-                                    "filename": "Private-person.pdf", "source": "PRIVATE_MARKER"})
+        # An arbitrary note or an unsigned record must never issue a sharing ticket.
+        status, blocked = post("check", {"note": sentences + " Demo@private.invalid",
+                                         "known": [], "profile": profile, "provider": provider})
+        assert status == 422 and "preview" not in blocked
+        status, data = post("/api/extract/jsonl", {"text": sentences, "patient_id": "Secret-42"})
+        row, = data["rows"]
+        assert row["status"] == "unreviewed" and "conversations" not in row["candidate"]
+        receipt = {"inspection": row["inspection"], "note": row["clean"], "ranges": row["ranges"],
+                   "known": row["privacy_hints"], "task": profile}
+        compare = {**receipt, "source": sentences, "compared": True}
+        assert post("/api/review/compare", {**compare, "source": "changed"})[0] == 422
+        assert post("/api/review/compare", {**compare, "compared": False})[0] == 422
+        approved = post("/api/review/compare", compare)[1]
+        request = {**receipt, **approved, "provider": provider, "profile": profile, "selected": [0]}
+        for changes in ({"known": []}, {"note": "changed"}, {"ranges": [[0, 10]]}, {"task": "notes"},
+                        {"approval": ""}, {"selected": []}, {"selected": [0, 1]}, {"selected": [False]},
+                        {"selected": [-1]}, {"selected": [2]}, {"selected": ["Fever"]}):
+            assert post("check", {**request, **changes})[0] == 422
+        status, ok = post("check", request)
         assert observed == [] and status == 200
-        assert ok["preview"] == ai.prompt(sentences, profile)
+        assert ok["preview"] == ai.prompt("Fever improved.", profile)
         req = {"ticket": ok["ticket"], "profile": profile, "note": ok["note"], "provider": provider, "confirmed": True}
         other = "clinical" if profile == "pharma" else "pharma"
         assert post("send", {**req, "profile": other})[0] == 422
         assert post("send", {**req, "note": sentences + " Now changed."})[0] == 422
         assert post("send", {**req, "confirmed": False})[0] == 422
         assert post("send", {**req, "provider": "disabled"})[0] == 403
+        assert post("validate", {**req, "reply": text, "provider": "Claude"})[0] == 422
         assert not observed
         assert post("send", {**req, "filename": "Private-person.pdf", "source": "PRIVATE_MARKER"}) == (200, answer)
         assert len(observed) == 1
@@ -95,7 +113,7 @@ def test_provider_boundary_and_exact_body(monkeypatch, provider, profile):
         else:
             assert (host, path) == ("api.anthropic.com", "/v1/messages")
             assert body == {"messages": [{"role": "user", "content": ok["preview"]}], "model": "fixture-model", "max_tokens": 4096}
-        for marker in ["PRIVATE_MARKER", "Private-person.pdf", "Secret-42", "synthetic-key"]:
+        for marker in ["PRIVATE_MARKER", "Private-person.pdf", "Secret-42", "synthetic-key", "oral fluids"]:
             assert marker not in str(body)
         assert post("validate", {**req, "reply": text}) == (200, answer)
         assert post("validate", {**req, "reply": text.replace("Fever improved.", "Invented condition")})[0] == 422

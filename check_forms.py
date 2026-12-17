@@ -1,8 +1,11 @@
 """Exercise synthetic hospital layouts locally. Uses only core dependencies."""
+import argparse
 from itertools import product
+from pathlib import Path
 
 from src import ai
-from src.scrubber import Scrubber
+from src.json_input import read_json
+from src.scrubber import DEFAULT_BLOCKLIST, Scrubber, load_blocklist, local_analyzer
 from src.ui import inspect_record
 
 
@@ -18,7 +21,53 @@ COLUMNS = (" ", ", ", "\t", " | ", "\n")
 CLINICAL = ("Drug name: metformin", "Dose: 500 mg", "No adverse reactions were reported.")
 
 
+def validate_site(path, scrubber):
+    """Check locally authored synthetic examples without printing any note text."""
+    total = 0
+    with path.open(encoding="utf-8-sig") as stream:
+        for number, line in enumerate(stream, 1):
+            if not line.strip():
+                continue
+            try:
+                case = read_json(line)
+                text, masks, retained = case["text"], case["must_mask"], case["must_keep"]
+                if (not isinstance(text, str) or not all(isinstance(items, list) and items
+                        for items in (masks, retained))
+                        or not all(isinstance(t, str) and t.strip() and t in text for t in masks + retained)
+                        or case["expected"] not in ("blocked", "unreviewed")):
+                    raise ValueError()
+                row = inspect_record(case, scrubber)
+            except (KeyError, TypeError, ValueError, RecursionError):
+                raise ValueError(f"Check the synthetic case on line {number}.") from None
+            if any(t.casefold() in row["clean"].casefold() for t in masks):
+                raise ValueError(f"Line {number} retained a private value.")
+            if any(t not in row["clean"] for t in retained):
+                raise ValueError(f"Line {number} lost clinical content.")
+            if row["issue"] or row["blocked"] != (case["expected"] == "blocked"):
+                raise ValueError(f"Line {number} has an unexpected review state.")
+            total += 1
+    if not total:
+        raise ValueError("Supply at least one synthetic case.")
+    return total
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--site-cases", type=Path, help="local synthetic JSONL, one labelled example per row")
+    parser.add_argument("--blocklist", type=Path, default=DEFAULT_BLOCKLIST)
+    parser.add_argument("--spacy-model", help="optional installed model for site cases")
+    args = parser.parse_args()
+    if args.site_cases:
+        try:
+            places = load_blocklist(args.blocklist)
+            analyzer = local_analyzer(args.spacy_model, places) if args.spacy_model else None
+            count = validate_site(args.site_cases, Scrubber(places, analyzer=analyzer))
+        except (OSError, ImportError, UnicodeError):
+            parser.exit(1, "Check the local fixture, blocklist, encoding and installed dependencies.\n")
+        except ValueError as exc:
+            parser.exit(1, f"FAILED {exc}\n")
+        print(f"PASS {count} synthetic site cases")
+        return
     scrubber = Scrubber()
     cases = product(NAMES, IDS.items(), GAPS, COLUMNS)
     tested = 0
@@ -30,15 +79,16 @@ def main():
         failure = f"Check synthetic layout {tested} in check_forms.py"
         if not row["candidate"]:
             raise RuntimeError(failure + " (unexpected block)")
-        candidate = row["candidate"]["conversations"][1]["content"]
+        candidate = row["candidate"]["text"]
         known = [[kind, text] for _, text, kind in row["parts"]]
-        preview = ai.check(row["clean"], known, scrubber, b"synthetic").get("preview", "")
-        for text in (row["clean"], candidate, preview):
+        if ai.privacy_findings(candidate, known, scrubber)["findings"]:
+            raise RuntimeError(failure + " (possible identifier)")
+        for text in (row["clean"], candidate):
             if any(term in text for term in (*PERSON, value)):
                 raise RuntimeError(failure + " (identifier retained)")
             if not all(field in text for field in CLINICAL):
                 raise RuntimeError(failure + " (clinical field missing)")
-    print(f"PASS {tested} synthetic layouts, training candidates and local AI previews")
+    print(f"PASS {tested} synthetic layouts, unreviewed candidates and local privacy checks")
 
 
 if __name__ == "__main__":

@@ -162,8 +162,8 @@
           </div>
           <div class="review-action">
             <div id="review-hint"></div>
-            <button id="ai-open" class="secondary" disabled>
-              <i data-icon="scan"></i> AI extraction
+            <button id="ai-open" class="secondary" hidden disabled>
+              <i data-icon="scan"></i> Share excerpts
             </button>
             <button id="approve" class="primary">
               <i data-icon="check"></i> Approve record
@@ -196,7 +196,28 @@
           <i data-icon="download"></i><span id="export-label">Export JSONL</span>
         </button>
       </div>
+      <p class="storage-notice">Use encrypted storage outside cloud sync. Clearing this tab leaves downloads, clipboard history and batch files on your device.</p>
     </main>
+    <dialog id="compare-dialog" aria-labelledby="compare-title">
+      <div class="modal-head">
+        <h2 id="compare-title">Compare before approval</h2>
+        <button class="icon-btn dismiss" aria-label="Close comparison"><i data-icon="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <p id="compare-task"></p>
+        <div class="compare-grid">
+          <section><h3>Private source</h3><div id="compare-source" dir="auto"></div></section>
+          <section><h3>Proposed output</h3><div id="compare-output" dir="auto"></div></section>
+        </div>
+        <p>Check unlabelled names in every language, contact details, ages, jobs and rare histories. Confirm doses and denials. If unsure, go back and redact or leave it unreviewed.</p>
+        <label class="compare-check"><input type="checkbox" id="compared" autocomplete="off" /> I compared the source and output and checked for missed identifiers and clinical errors.</label>
+        <p id="compare-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button class="secondary dismiss">Go back</button>
+          <button class="primary" id="compare-confirm" disabled>Approve record</button>
+        </div>
+      </div>
+    </dialog>
     <dialog id="resolve-dialog" aria-labelledby="resolve-title">
       <div class="modal-head">
         <h2 id="resolve-title">Resolve findings</h2>
@@ -286,37 +307,28 @@
       </div>
       <div class="modal-body ai-flow">
         <p>
-          The local check looks for remaining identifiers. Review names,
-          locations, and distinctive histories before sharing outside the
-          hospital.
+          Select only the passages needed for this task. Keep denials and
+          qualifications together. Use local review if the full note is needed.
         </p>
-        <label for="ai-draft">Note for the AI</label>
-        <textarea
-          id="ai-draft"
-          rows="6"
-          maxlength="40000"
-          spellcheck="false"
-        ></textarea>
+        <label for="ai-provider">Institution-approved destination</label>
+        <select id="ai-provider"></select>
+        <div id="ai-passages"></div>
         <div class="ai-buttons">
-          <button id="ai-check" class="secondary">Check privacy</button
-          ><button id="ai-mask" class="secondary" hidden>
-            Apply suggested redactions
-          </button>
+          <button id="ai-check" class="secondary" disabled>Check selected passages</button>
         </div>
         <p id="ai-status" role="status"></p>
         <section id="ai-share" hidden>
           <label for="ai-preview">Exact message for the provider</label>
           <textarea
             id="ai-preview"
+            autocomplete="off"
             rows="6"
             readonly
             spellcheck="false"
           ></textarea>
-          <label for="ai-provider">Destination</label>
-          <select id="ai-provider"></select>
           <label class="confirmation"
             ><input id="ai-confirm" type="checkbox" /> I checked this message
-            and am authorized to share it with the selected service.</label
+            and am authorized to share it with this service and account. Clipboard history and provider copies can persist.</label
           >
           <div class="ai-buttons">
             <button class="primary" id="ai-transfer" disabled>
@@ -330,6 +342,7 @@
             <label for="ai-reply">AI response</label
             ><textarea
               id="ai-reply"
+              autocomplete="off"
               rows="3"
               placeholder="Paste the JSON reply here"
               spellcheck="false"
@@ -389,6 +402,10 @@
           <label for="pasted">Clinical text</label
           ><textarea
             id="pasted"
+            autocomplete="off"
+            spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             rows="7"
             placeholder="Paste a clinical note for local extraction"
           ></textarea
@@ -475,15 +492,16 @@
         <h3>Review before export</h3>
         <p>
           Choose the authorized purpose and compare the source and de-identified
-          views. After approving a record, choose Review evidence for local
-          extraction or AI extraction for the optional provider workflow.
+          views. After approving a record, use Review evidence for local
+          extraction. Only explicitly enabled AI destinations can receive selected passages.
           Approve quotations separately for each extraction task.
         </p>
         <h3>Local session</h3>
         <p>
           Uploads are processed by the local Python service using temporary
           files. Refreshing the page clears imported records and approvals.
-          Exported downloads remain on your device.
+          Downloads, clipboard history, terminal staging files and provider copies remain.
+          Use a private encrypted folder outside cloud sync and follow your retention policy.
         </p>
       </div>
     </dialog>
@@ -496,6 +514,7 @@
       </div>
       <div class="modal-body">
         <p>Remove the open records and their approvals from this tab.</p>
+        <p>Downloads, clipboard history, batch files and copies already sent to a provider remain. Manage them separately under your hospital’s retention policy.</p>
         <div class="dialog-actions">
           <button class="secondary dismiss">Cancel</button
           ><button class="primary" id="confirm-clear">Clear session</button>

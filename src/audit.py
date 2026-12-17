@@ -30,6 +30,6 @@ class Audit:
                                        masked_context=f"{left} <{hit.kind}> {right}".strip()))
 
     def write(self, path):
-        path.write_text(json.dumps(dict(entity_counts=self.counts, low_confidence=self.flags,
+        path.write_text(json.dumps(dict(status="unreviewed", entity_counts=self.counts, low_confidence=self.flags,
                                         rows=self.rows, review_version=VERSION,
                                         verified_rows=self.verified_rows), indent=2, ensure_ascii=False), encoding="utf-8")

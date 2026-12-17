@@ -95,9 +95,10 @@ def test_batch_cli_and_review(tmp_path):
     audit = json.loads((out/"deid_audit_report.json").read_text())
     assert audit["rows"] == {"seen": 2, "candidates": 1, "skipped_short": 1}
     dst = tmp_path/"train.jsonl"
-    subprocess.run([sys.executable, str(ROOT/"app.py"), "review", str(out), str(dst)],
-                   input="APPROVE\n", text=True, check=True)
-    assert dst.read_bytes() == (out/"candidates.jsonl").read_bytes()
+    subprocess.run([sys.executable, str(ROOT/"app.py"), "review", str(out), str(dst), "--source", str(inp)],
+                   input="COMPARED\nAPPROVE\n", text=True, check=True)
+    staged = json.loads((out/"candidates.jsonl").read_bytes())
+    assert staged == {"status": "unreviewed", "text": json.loads(dst.read_bytes())["conversations"][1]["content"]}
     sample = json.loads(dst.read_text())
     assert [m["role"] for m in sample["conversations"]] == ["user", "assistant"]
     assert all(t not in dst.read_text() for t in ["Fiction Person", "DEMO", "DO_NOT_EXPORT", "01/03/2025"])
@@ -168,7 +169,7 @@ def test_name_only_date_key_and_skipped_review(tmp_path, monkeypatch):
     batch_scrub.main([str(ROOT/"examples/synthetic.jsonl"), str(tmp_path/"batch")])
     monkeypatch.setattr("builtins.input", lambda _: "")
     reviewed = tmp_path/"reviewed"
-    review(tmp_path/"batch", reviewed)
+    review(tmp_path/"batch", reviewed, source=ROOT/"examples/synthetic.jsonl")
     assert reviewed.read_bytes() == b""
     with pytest.raises(FileExistsError):
-        review(tmp_path/"batch", reviewed)
+        review(tmp_path/"batch", reviewed, source=ROOT/"examples/synthetic.jsonl")

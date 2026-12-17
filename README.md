@@ -6,7 +6,7 @@ De-identify clinical notes on your laptop, review flagged identifiers and export
 
 [Download ZIP](https://github.com/ashwin5297/Wardnote-/archive/refs/heads/main.zip) · [Quick start](#quick-start) · [User guide](docs/user-guide.md) · [Hospital connectors](docs/regional-hims.md)
 
-**Local by default.** After installation, you can review records and export files offline without a GPU, an AI subscription or an API key. Start with synthetic notes. Automated masking can miss identifying details, so [review the safeguards](#before-using-real-data) before using patient records.
+**Every imported note starts unreviewed.** After installation, you can review records and export files offline without a GPU, an AI subscription or an API key. Start with synthetic notes. Automated masking can miss identifying details, so [review the safeguards](#before-using-real-data) before using patient records.
 
 ![Wardnote showing a synthetic discharge summary with the patient name, hospital ID, dates and facility masked while the dose and clinical course remain visible](docs/wardnote-review.png)
 
@@ -48,7 +48,7 @@ What if the patient’s hospital ID and the dose of a medicine are both `500`? W
    ```
 
 2. Open **Resolve findings**. For the highlighted `500` next to `mg`, choose **Keep as a clinical value** and then **Apply decisions**. While a finding is unresolved, Wardnote blocks approval, copying, AI sharing and export for that record.
-3. Compare **Source text** with **De-identified**. Check that Wardnote masked the hospital ID and kept the dose and the full sentence about adverse reactions.
+3. Select **AI training → Generate clinical notes** and choose **Compare & approve**. Read the private source alongside the proposed output. Check that Wardnote masked the hospital ID and kept the dose and the full sentence about adverse reactions.
 
    ```text
    Name: <PERSON>
@@ -57,7 +57,8 @@ What if the patient’s hospital ID and the dose of a medicine are both `500`? W
    No adverse reactions were reported.
    ```
 
-4. If you spot a missed identifier, use **Redact text** and review the updated record again. When the text is ready, select **AI training → Generate clinical notes** and choose **Approve record → Export JSONL**.
+4. If you spot a missed identifier, go back, use **Redact text** and repeat the comparison. Check unlabelled names, exact ages, occupations and rare stories as well as clinical facts. If unsure, leave the record unreviewed.
+5. Confirm that you checked both texts, select **Approve record**, then **Export JSONL**. The built-in Copy button requires the same approval as export. Changing the redactions clears prior approvals.
 
 ## Choose an output
 
@@ -68,7 +69,7 @@ What if the patient’s hospital ID and the dose of a medicine are both `500`? W
 | Extract clinical facts | The approved note and selected quotations for symptoms, diagnoses, medications, investigations and follow-up | Conversational JSONL |
 | Extract medication evidence | The approved note and selected quotations across six medication categories | Conversational JSONL |
 
-Switching tasks requires separate approval. For a research example, import [two synthetic medication notes](examples/synthetic-pharma.jsonl) and choose **Pharma research → Approve record → Review evidence**. Keep complete sentences, including any uncertainty about whether a drug caused an event.
+Switching tasks requires separate approval. For a research example, import [two synthetic medication notes](examples/synthetic-pharma.jsonl) and choose **Pharma research → Compare & approve**. Complete the comparison, then choose **Review evidence**. For research, Copy and export include only approved quotations and their record and category information. Keep complete sentences, including any uncertainty about whether a drug caused an event.
 
 Training files use a `conversations` array with `user` and `assistant` messages. Wardnote prepares the dataset. You supply the training framework and model. [Terminal review and JSONL format](docs/user-guide.md#try-it-with-the-synthetic-visits)
 
@@ -83,18 +84,18 @@ Training files use a `conversations` array with `user` and `assistant` messages.
 
 Local file review works offline. A live FHIR lookup sends a request to your configured hospital server. The server may log the patient or document ID.
 
-**AI extraction** creates a local preview with instructions and one reviewed note. You can copy that message into an approved ChatGPT or Claude account and paste the response back without an API key. Direct API requests require separate configuration and confirmation.
+**External AI is off by default.** Use **Review evidence** for local extraction. If your institution authorizes a destination, [enable it at startup](docs/user-guide.md#use-chatgpt-or-claude-for-clinical-extraction). After comparison and approval, **Share excerpts** lets you select complete passages, check the exact message and confirm the recipient. Nothing starts selected. Wardnote blocks whole-note sharing through this feature.
 
-**The AI preview can include the full note even when you select only a few quotations for research.** Check the exact message and obtain permission for that recipient. To work offline, use **Review evidence**. [AI setup and sharing safeguards](docs/user-guide.md#use-chatgpt-or-claude-for-clinical-extraction)
+**Clearing the tab leaves other copies behind.** Protect clipboard history, downloads, terminal batches, backups and provider copies. Use private encrypted storage outside cloud sync. [Storage and cleanup](docs/user-guide.md#protect-local-copies)
 
 ## Before using real data
 
 Automated checks can miss names, local spellings and rare combinations of clinical details. Treat source files, review folders and outputs as sensitive. Validate detection in each language and hospital template, review every release and obtain authorization for its specific use. Keep patient records, credentials and private blocklists out of GitHub, including issues and screenshots.
 
 - [Indian legal and ethics notes](docs/india-governance.md) · [Regional privacy coverage](docs/regional-hims.md#regional-privacy-coverage)
-- [Test the installation and 960 synthetic form layouts](docs/user-guide.md#run-the-tests) · [Audit and verification report](docs/release-0.8.1.md)
+- [Test the installation and 960 synthetic form layouts](docs/user-guide.md#run-the-tests) · [Check your own synthetic templates](docs/user-guide.md#test-local-templates) · [Version 0.9 changes](docs/release-0.9.md)
 
-**Upgrading from 0.8.0 or earlier?** Reimport the original records locally and review them in a new folder. Older batches lack the current privacy checks.
+**Upgrading from 0.8.1 or earlier?** Prepare a fresh batch from the originals. Terminal review now requires `--source` with the original file or folder. [Try the synthetic example](docs/user-guide.md#try-it-with-the-synthetic-visits)
 
 ## License
 

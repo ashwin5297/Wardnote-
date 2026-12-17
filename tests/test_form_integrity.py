@@ -127,10 +127,10 @@ def test_wrapped_fields_absent_from_all_terminal_outputs(tmp_path, monkeypatch):
     source.write_text("MR No.:\nSYN-000437\nName:\nvery private\nDOB:\n19900420\nDrug name: metformin\n"+NOTE)
     out = tmp_path / "records"
     batch_scrub.main([str(source), str(out)])
-    monkeypatch.setattr("builtins.input", lambda q: "y" if "Keep" in q else "APPROVE")
+    monkeypatch.setattr("builtins.input", lambda q: "y" if "Keep" in q else "COMPARED" if "COMPARED" in q else "APPROVE")
     for task,ext in (("notes","jsonl"),("pharma","csv"),("medications","jsonl")):
         target = tmp_path / (task+"."+ext)
-        app.review(out,target,task)
+        app.review(out, target, task, source=source)
         assert "metformin" in target.read_text()
     for file in [*out.iterdir(), *tmp_path.glob("*.jsonl"), tmp_path/"pharma.csv"]:
         assert all(token not in file.read_text() for token in ["SYN-000437", "very private", "19900420"])

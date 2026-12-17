@@ -43,7 +43,7 @@ def test_manual_rule_overlaps_automatic_and_masks_literal_case_variants():
                "manual_terms": ["Mumbai/ward(β)"]}
     row = revised_record(payload, Scrubber(["Navi Mumbai"]))
     assert row["clean"].count("<PRIVATE>") == 2
-    assert row["candidate"]["conversations"][1]["content"] == row["clean"]
+    assert row["candidate"]["text"] == row["clean"]
     assert "".join(a + b for a, b, _ in row["parts"]) + row["tail"] == payload["text"]
 
 

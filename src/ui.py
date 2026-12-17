@@ -74,7 +74,8 @@ def inspect_record(row, scrubber, *, manual_terms=(), decisions=None):
                 source_terms=row.get("source_terms", []),
                 flags=audit.flags, issue=issue, blocked=review.blocked, questions=review.questions,
                 residual=review.residual, ranges=review.exempt,
-                candidate=None if issue or review.blocked else conversation(clean))
+                status="unreviewed", manual_terms=list(manual_terms),
+                candidate=None if issue or review.blocked else release.unreviewed(clean))
 
 
 def revised_record(payload, scrubber):
@@ -98,10 +99,17 @@ def revised_record(payload, scrubber):
     return inspect_record(payload, scrubber, manual_terms=terms, decisions=payload.get("decisions"))
 
 
-def extract(payload, suffix, scrubber, language):
+def extract(payload, suffix, scrubber, language, *, private_dir=None):
     if suffix not in EXTENSIONS:
         raise InputProblem("Choose a TXT, CSV, JSONL, FHIR JSON, HL7, PDF, PNG or JPEG file.")
-    with tempfile.TemporaryDirectory(prefix="wardnote-") as temporary:
+    if private_dir is not None:
+        if not private_dir.is_dir() or (os.name == "posix" and
+                (private_dir.stat().st_mode & 0o077 or private_dir.stat().st_uid != os.getuid())):
+            raise InputProblem("Use a private directory owned by your account with owner-only access.")
+    if suffix == ".txt":
+        # Pasted notes and plain text need no temporary source file.
+        return inspect_rows([{"text": payload.decode("utf-8-sig")}], scrubber)
+    with tempfile.TemporaryDirectory(prefix="wardnote-", dir=private_dir) as temporary:
         # Never use client-supplied paths or filenames on the server.
         file = Path(temporary) / ("document" + suffix)
         file.write_bytes(payload)
@@ -124,12 +132,15 @@ def inspect_rows(rows, scrubber):
 class ReviewServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port, scrubber, language, providers=None, fhir=None):
+    def __init__(self, port, scrubber, language, providers=None, fhir=None, *, allowed_chat=(), private_dir=None):
         super().__init__(("127.0.0.1", port), Handler)
         self.scrubber = scrubber
         self.language = language
         self.fhir = fhir
+        self.private_dir = private_dir
         self.providers = providers or {}
+        self.destinations = {name: "existing chat" for name in allowed_chat if name in ("ChatGPT", "Claude")}
+        self.destinations.update({name: config[1] for name, config in self.providers.items()})
         self.preview_secret = secrets.token_bytes(32)
 
 
@@ -152,10 +163,18 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def emit(self, status, obj):
-        if status == 200 and isinstance(obj, dict):
-            for row in obj.get("rows", [obj]):
-                if row.get("candidate") and row.get("ranges"):
-                    row["receipt"] = release.receipt(self.server.preview_secret, row["clean"], row["ranges"])
+        if status == 200:
+            for group in obj if isinstance(obj, list) else [obj]:
+                if not isinstance(group, dict):
+                    continue
+                for row in group.get("rows", [group]):
+                    if not row.get("candidate") or "parts" not in row:
+                        continue
+                    source = "".join(a + b for a, b, _ in row["parts"]) + row["tail"]
+                    known = ([[k, b] for _, b, k in row["parts"]] + row["privacy_hints"]
+                             + list(row["source_terms"]) + [["MANUAL", t] for t in row["manual_terms"]])
+                    row["inspection"] = release.inspection(
+                        self.server.preview_secret, source, row["clean"], known, row["ranges"])
         self.send_data(status, json.dumps(obj).encode(), "application/json")
 
     def allowed(self):
@@ -171,7 +190,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/hims/options":
             return self.emit(200, hims.catalog(self.server.fhir is not None))
         if path == "/api/ai/options":
-            return self.emit(200, {"providers": {name: config[1] for name, config in self.server.providers.items()}})
+            return self.emit(200, {"providers": self.server.destinations})
         if path == "/wardnote-extract.zip":
             return self.send_data(200, ai.skill_archive(), "application/zip")
         if path == "/wardnote-pharma.zip":
@@ -191,18 +210,27 @@ class Handler(BaseHTTPRequestHandler):
             return self.emit(403, {"error": "Import through the local review page."})
         if self.path in {"/api/hims/check", "/api/hims/search", "/api/hims/read", "/api/hims/columns", "/api/hims/csv"}:
             return self.hims_request()
-        if self.path == "/api/review/revise":
+        if self.path in ("/api/review/revise", "/api/review/compare"):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= MAX_BYTES:
                     return self.emit(413, {"error": "The review request exceeds the local size limit."})
-                revised = revised_record(read_json(self.rfile.read(length)), self.server.scrubber)
+                payload = read_json(self.rfile.read(length))
+                if self.path.endswith("/compare"):
+                    if not isinstance(payload, dict):
+                        raise InputProblem("Expected a review.")
+                    token = release.review_token(self.server.preview_secret, payload, comparing=True)
+                    result = {"approval": token}
+                    if payload["task"] == "notes":
+                        result["row"] = conversation(payload["note"])
+                    return self.emit(200, result)
+                revised = revised_record(payload, self.server.scrubber)
                 return self.emit(200, revised)
             except InputProblem as exc:
                 return self.emit(422, {"error": str(exc)})
             except (ValueError, RecursionError):
                 return self.emit(422, {"error": "Invalid review request."})
-        if self.path in {"/api/ai/check", "/api/ai/validate", "/api/ai/send"}:
+        if self.path in {"/api/ai/passages", "/api/ai/check", "/api/ai/validate", "/api/ai/send"}:
             return self.ai_request()
         if self.path in {"/api/evidence/suggest", "/api/evidence/approve"}:
             return self.evidence_request()
@@ -213,7 +241,8 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > MAX_BYTES:
                 return self.emit(413, {"error": "Choose a nonempty file up to 12 MiB."})
-            result = extract(self.rfile.read(length), "." + match[1], self.server.scrubber, self.server.language)
+            result = extract(self.rfile.read(length), "." + match[1], self.server.scrubber, self.server.language,
+                             private_dir=self.server.private_dir)
             self.emit(200, {"rows": result})
         except InputProblem as exc:
             self.emit(422, {"error": str(exc)})
@@ -276,6 +305,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise InputProblem("Expected a JSON object.")
             task = data.get("task")
             profile = evidence.profile_for(task)
+            release.review_token(self.server.preview_secret, data)
             note = data.get("note")
             if not isinstance(note, str) or len(note) > ai.MAX_NOTE or quality_issue(note):
                 raise InputProblem("Use one quality-eligible note of up to 40,000 characters.")
@@ -285,7 +315,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise InputProblem("Review the evidence and confirm the intended use.")
             result = reviewed_output(note, task, data.get("facts"), self.server.scrubber,
                                      known=data.get("known", []), record=data.get("record"),
-                                     exempt=release.verified_ranges(data, self.server.preview_secret))
+                                     exempt=data["ranges"])
             self.emit(200, result)
         except InputProblem as exc:
             self.emit(422, {"error": str(exc)})
@@ -301,16 +331,26 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data, dict):
                 raise InputProblem("Expected a JSON object.")
             profile = data.get("profile", "clinical")
-            if self.path == "/api/ai/check":
-                result = ai.check(data.get("note"), data.get("known", []),
+            name = data.get("provider")
+            if not isinstance(name, str) or name not in self.server.destinations:
+                return self.emit(403, {"error": "External sharing is disabled for this destination."})
+            if self.path in ("/api/ai/passages", "/api/ai/check"):
+                release.review_token(self.server.preview_secret, data)
+                expected = "clinical" if data["task"] == "notes" else evidence.profile_for(data["task"])
+                if expected != profile:
+                    raise InputProblem("Review the selected task again.")
+                full = ai.note_text(data.get("note"))
+                if self.path.endswith("/passages"):
+                    return self.emit(200, {"passages": list(evidence.passages(full))})
+                note, ranges = ai.excerpts(full, data.get("selected"), data["ranges"])
+                result = ai.check(note, data["known"],
                                   self.server.scrubber, self.server.preview_secret, profile,
-                                  exempt=release.verified_ranges(data, self.server.preview_secret))
+                                  exempt=ranges, destination=name)
             else:
                 note = ai.checked_note(data, self.server.preview_secret)
                 if self.path == "/api/ai/validate":
                     result = ai.validate_result(data.get("reply"), note, profile)
                 else:
-                    name = data.get("provider")
                     if not isinstance(name, str) or name not in self.server.providers:
                         return self.emit(403, {"error": "This API provider is disabled."})
                     if data.get("confirmed") is not True:
@@ -326,20 +366,25 @@ class Handler(BaseHTTPRequestHandler):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--private-dir", type=Path, help="existing private, encrypted, non-syncing folder for temporary imports")
     parser.add_argument("--blocklist", type=Path, default=DEFAULT_BLOCKLIST)
     parser.add_argument("--spacy-model", help="installed local English NER model")
     parser.add_argument("--ocr-language", default="eng")
     parser.add_argument("--fhir-base", help="approved hospital FHIR R4 base URL (optional WARDNOTE_FHIR_TOKEN)")
     parser.add_argument("--enable-ai-api", action="store_true", help="enable configured, separately billed provider APIs")
+    parser.add_argument("--allow-ai", action="append", default=[], choices=["ChatGPT", "Claude", "OpenAI", "Anthropic"],
+                        help="allow one institution-approved chat or API destination (repeatable)")
     args = parser.parse_args(argv)
     try:
         places = load_blocklist(args.blocklist)
         analyzer = local_analyzer(args.spacy_model, places) if args.spacy_model else None
-        providers = ai.configured_providers() if args.enable_ai_api else {}
+        providers = {k: v for k, v in ai.configured_providers().items()
+                     if args.enable_ai_api and k in args.allow_ai}
         if args.enable_ai_api and not providers:
-            raise InputProblem("Configure a provider key and WARDNOTE_OPENAI_MODEL or WARDNOTE_ANTHROPIC_MODEL.")
+            raise InputProblem("Choose --allow-ai OpenAI or --allow-ai Anthropic and configure its API key and model.")
         fhir = FhirClient(args.fhir_base, os.getenv("WARDNOTE_FHIR_TOKEN")) if args.fhir_base else None
-        server = ReviewServer(args.port, Scrubber(places, analyzer=analyzer), args.ocr_language, providers, fhir)
+        server = ReviewServer(args.port, Scrubber(places, analyzer=analyzer), args.ocr_language, providers, fhir,
+                              allowed_chat=args.allow_ai, private_dir=args.private_dir)
     except (OSError, ImportError, ValueError, OverflowError) as exc:
         parser.exit(2, f"Could not start the review interface. {exc}\n")
     with server:

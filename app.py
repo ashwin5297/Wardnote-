@@ -1,7 +1,9 @@
 """Prepare local batches and review evidence for pharma research or AI training."""
 import argparse
+import csv
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from itertools import zip_longest
@@ -30,10 +32,16 @@ def select_evidence(note, task):
     return selected
 
 
-def review(folder, target, task="notes", blocklist=DEFAULT_BLOCKLIST):
+def review(folder, target, task="notes", blocklist=DEFAULT_BLOCKLIST, *, source=None, ocr_language="eng"):
     manifest = release.read_manifest(folder)
     if target.exists():
         raise FileExistsError()
+    if source is None:
+        raise InputProblem("Supply the original input with --source to compare each unreviewed record.")
+    blackout = any(isinstance(item, dict) and item.get("blackout") for item in manifest)
+    originals = enumerate(batch_scrub.original_records(source, ocr_language, blackout), 1)
+    print("Private review shows source identifiers. Keep terminal logging off. "
+          "Use encrypted, non-syncing storage. Staging files and exports persist after review.")
     if task not in ("notes", *evidence.TASKS):
         raise InputProblem("Unsupported task.")
     if task == "pharma" and target.suffix.lower() not in (".csv", ".json"):
@@ -53,15 +61,26 @@ def review(folder, target, task="notes", blocklist=DEFAULT_BLOCKLIST):
                     if not line or not isinstance(info, dict):
                         raise InputProblem("Incomplete or altered batch. Import the original files again.")
                     data = read_json(line)
-                    note = data["conversations"][1]["content"]
+                    note = data.get("text") if isinstance(data, dict) else None
                     ranges = info.get("ranges")
                     if (not isinstance(note, str) or not isinstance(ranges, list) or quality_issue(note)
-                            or data != conversation(note)
+                            or data != release.unreviewed(note)
                             or release.fingerprint(note, ranges) != info.get("fingerprint")):
                         raise InputProblem("Candidate changed. Import the original files again.")
                     if ai.privacy_findings(note, [], scrubber, ranges)["findings"]:
                         raise InputProblem("Possible identifiers remain. Review locally and prepare again.")
-                    print("\n" + visible(note))
+                    number = info.get("row")
+                    if type(number) is not int or not isinstance(info.get("salt"), str):
+                        raise InputProblem("Invalid review manifest. Prepare a fresh batch.")
+                    original = next((value for i, value in originals if i == number), None)
+                    if original is None or release.source_digest(original, info["salt"]) != info.get("source_digest"):
+                        raise InputProblem("Original source mismatch. Prepare a fresh batch from the correct input.")
+                    print(f"\nRow {number} · Unreviewed · Private source\n" + visible(original["text"]))
+                    print("\nProposed output\n" + visible(note))
+                    print("Check names in every script, contacts, rare age and occupation combinations, "
+                          "and the meaning of doses and denials. Skip any uncertain row.")
+                    if input("Type COMPARED after checking both texts, or Enter to skip: ") != "COMPARED":
+                        continue
                     if task == "notes":
                         result = {"row": conversation(note)}
                     else:
@@ -102,15 +121,19 @@ def main():
     p = sub.add_parser("review", help="inspect and approve candidates")
     p.add_argument("folder", type=Path)
     p.add_argument("target", type=Path)
+    p.add_argument("--source", required=True, type=Path, help="original file or folder supplied to prepare")
+    p.add_argument("--ocr-language", default="eng", help="use the same OCR language as prepare")
     p.add_argument("--task", choices=["notes", *evidence.TASKS], default="notes",
                    help="notes, clinical or medications for training JSONL, pharma for research CSV or JSON")
     p.add_argument("--blocklist", type=Path, default=DEFAULT_BLOCKLIST)
     args = parser.parse_args()
     try:
-        review(args.folder, args.target, args.task, args.blocklist)
+        review(args.folder, args.target, args.task, args.blocklist,
+               source=args.source, ocr_language=args.ocr_language)
     except InputProblem as exc:
         parser.exit(2, f"{exc}\n")
-    except (OSError, EOFError, ValueError, IndexError, KeyError, TypeError, RecursionError):
+    except (OSError, EOFError, ValueError, IndexError, KeyError, TypeError, RecursionError,
+            RuntimeError, subprocess.SubprocessError, csv.Error):
         parser.exit(2, "Review failed. Check the batch and choose a new output file.\n")
 
 

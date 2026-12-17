@@ -12,13 +12,33 @@ from src.ui import ReviewServer
 playwright = pytest.importorskip("playwright.sync_api")
 
 
+def compare(page):
+    expect = playwright.expect
+    page.locator("#approve").click()
+    expect(page.locator("#compare-confirm")).to_be_disabled()
+    expect(page.locator("#compare-source")).not_to_be_empty()
+    expect(page.locator("#compare-output")).not_to_be_empty()
+    page.locator("#compared").check()
+    page.locator("#compare-confirm").click()
+    expect(page.locator("#compare-dialog")).to_be_hidden()
+
+
+def share(page, *phrases):
+    page.locator("#ai-open").click()
+    playwright.expect(page.locator("#ai-check")).to_be_disabled()
+    playwright.expect(page.locator("#ai-preview")).to_have_value("")
+    for phrase in phrases:
+        page.locator("#ai-passages label").filter(has_text=phrase).first.click()
+    page.locator("#ai-check").click()
+
+
 def test_manual_mask_stays_in_export_and_ai_preview():
     with playwright.sync_playwright() as runtime:
         executable = shutil.which("chromium") or runtime.chromium.executable_path
         if not Path(executable).is_file():
             pytest.skip("Install Playwright Chromium to exercise the review UI.")
         browser = runtime.chromium.launch(executable_path=executable)
-        with ReviewServer(0, Scrubber(), "eng") as server:
+        with ReviewServer(0, Scrubber(), "eng", allowed_chat=["ChatGPT"]) as server:
             worker = threading.Thread(target=server.serve_forever)
             worker.start()
             try:
@@ -31,7 +51,7 @@ def test_manual_mask_stays_in_export_and_ai_preview():
                 page.locator("#pasted").fill(note)
                 page.locator("#extract-paste").click()
                 expect(page.locator("#note")).to_have_text(note)
-                page.locator("#approve").click()
+                compare(page)
                 page.locator("#redact-open").click()
                 page.locator("#redact-term").fill("silverlane")
                 page.locator("#redact-find").click()
@@ -40,15 +60,22 @@ def test_manual_mask_stays_in_export_and_ai_preview():
                 page.locator("#redact-confirm").click()
                 expect(page.locator("#export")).to_be_disabled()
                 expect(page.locator("#ai-open")).to_be_disabled()
-                page.locator("#approve").click()
+                compare(page)
                 with page.expect_download() as download:
                     page.locator("#export").click()
                 row = json.loads(Path(download.value.path()).read_text(encoding="utf-8"))
                 assert row["conversations"][1]["content"] == cleaned
-                page.locator("#ai-open").click()
+                share(page, "The patient attended")
                 expect(page.locator("#ai-share")).to_be_visible()
                 preview = page.locator("#ai-preview").input_value()
-                assert cleaned in preview and "silverlane" not in preview.lower()
+                assert cleaned.split(". ")[0] in preview and "silverlane" not in preview.lower()
+                assert "next week" not in preview
+                page.locator("#ai-confirm").check()
+                expect(page.locator("#ai-transfer")).to_be_enabled()
+                page.locator("#ai-passages label").last.click()
+                expect(page.locator("#ai-check")).to_be_disabled()
+                expect(page.locator("#ai-preview")).to_have_value("")
+                expect(page.locator("#ai-transfer")).to_be_disabled()
             finally:
                 browser.close()
                 server.shutdown()
@@ -61,7 +88,7 @@ def test_hospital_import_maps_unicode_columns_and_exports_only_reviewed_text():
         if not Path(executable).is_file():
             pytest.skip("Install Playwright Chromium to exercise the review UI.")
         browser = runtime.chromium.launch(executable_path=executable)
-        with ReviewServer(0, Scrubber(), "eng") as server:
+        with ReviewServer(0, Scrubber(), "eng", allowed_chat=["ChatGPT"]) as server:
             worker = threading.Thread(target=server.serve_forever)
             worker.start()
             try:
@@ -81,7 +108,7 @@ def test_hospital_import_maps_unicode_columns_and_exports_only_reviewed_text():
                 page.get_by_role("button", name="Import for review").click()
                 expect(page.locator("#note")).to_contain_text("<PERSON> returned")
                 expect(page.locator("#export")).to_be_disabled()
-                page.locator("#approve").click()
+                compare(page)
                 with page.expect_download() as event:
                     page.locator("#export").click()
                 result = Path(event.value.path()).read_text(encoding="utf-8")
@@ -94,7 +121,7 @@ def test_hospital_import_maps_unicode_columns_and_exports_only_reviewed_text():
                     str(Path(__file__).resolve().parents[1] / "examples/synthetic-document.json"))
                 page.get_by_role("button", name="Import for review").click()
                 expect(page.locator("#note")).to_contain_text("<PERSON> attended")
-                expect(page.locator("#approve")).to_contain_text("Approve record")
+                expect(page.locator("#approve")).to_contain_text("Compare & approve")
             finally:
                 browser.close()
                 server.shutdown()
@@ -109,7 +136,7 @@ def test_pharma_evidence_and_training_exports_have_separate_approvals():
         if not Path(executable).is_file():
             pytest.skip("Install Playwright Chromium to exercise the review UI.")
         browser = runtime.chromium.launch(executable_path=executable)
-        with ReviewServer(0, Scrubber(), "eng") as server:
+        with ReviewServer(0, Scrubber(), "eng", allowed_chat=["ChatGPT"]) as server:
             worker = threading.Thread(target=server.serve_forever)
             worker.start()
             try:
@@ -126,8 +153,9 @@ def test_pharma_evidence_and_training_exports_have_separate_approvals():
                 page.locator("#extract-paste").click()
                 expect(page.locator("#note")).to_contain_text("<PERSON>")
                 page.locator("#pharma-mode").click()
-                page.locator("#approve").click()
+                compare(page)
                 expect(page.locator("#export")).to_be_disabled()
+                expect(page.locator("#copy")).to_be_disabled()
                 page.locator("#evidence-open").click()
                 page.locator("#evidence-list").get_by_text(denial, exact=True).click()
                 page.locator("#evidence-quote").fill("Hallucinated reaction.")
@@ -142,6 +170,11 @@ def test_pharma_evidence_and_training_exports_have_separate_approvals():
                 csv_text = Path(event.value.path()).read_text(encoding="utf-8")
                 assert "reported_events," + denial in csv_text and "medications," + drug in csv_text
                 assert all(word not in csv_text for word in ("Fiction", "Follow up", "Hallucinated", "Name:"))
+                expect(page.locator("#copy")).to_be_enabled()
+                page.evaluate("navigator.clipboard.writeText = async s => { window.copied = s; }")
+                page.locator("#copy").click()
+                copied = page.evaluate("window.copied")
+                assert denial in copied and "Follow up" not in copied
                 page.locator("#pharma-format").select_option("json")
                 with page.expect_download() as event:
                     page.locator("#export").click()
@@ -152,8 +185,8 @@ def test_pharma_evidence_and_training_exports_have_separate_approvals():
                 expect(page.locator("#export")).to_be_disabled()
                 page.locator("#training-task").select_option("medications")
                 expect(page.locator("#ai-open")).to_be_disabled()
-                page.locator("#approve").click()
-                page.locator("#ai-open").click()
+                compare(page)
+                share(page, denial)
                 expect(page.locator("#ai-share")).to_be_visible()
                 prompt = page.locator("#ai-preview").input_value()
                 assert "reported_events" in prompt and "Fiction" not in prompt
@@ -167,7 +200,8 @@ def test_pharma_evidence_and_training_exports_have_separate_approvals():
                 with page.expect_download() as event:
                     page.locator("#export").click()
                 messages = json.loads(Path(event.value.path()).read_bytes())["conversations"]
-                assert messages[0]["content"] == prompt and json.loads(messages[1]["content"]) == reply
+                assert drug in messages[0]["content"] and drug not in prompt
+                assert denial in prompt and json.loads(messages[1]["content"]) == reply
                 page.locator("#training-task").select_option("clinical")
                 expect(page.locator("#export")).to_be_disabled()
                 page.locator("#pharma-mode").click()
@@ -193,7 +227,7 @@ def test_require_decision_before_export_and_preserve_exact_occurrence(width):
         if not Path(executable).is_file():
             pytest.skip("Install Playwright Chromium to exercise the review UI.")
         browser = runtime.chromium.launch(executable_path=executable)
-        with ReviewServer(0, Scrubber(), "eng") as server:
+        with ReviewServer(0, Scrubber(), "eng", allowed_chat=["ChatGPT"]) as server:
             worker = threading.Thread(target=server.serve_forever)
             worker.start()
             try:
@@ -228,18 +262,18 @@ def test_require_decision_before_export_and_preserve_exact_occurrence(width):
                 page.locator("#resolve-apply").click()
                 expect(page.locator("#note")).to_contain_text(drug)
                 assert page.evaluate("document.documentElement.scrollWidth") <= width
-                page.locator("#approve").click()
+                compare(page)
                 with page.expect_download() as event:
                     page.locator("#export").click()
                 training = Path(event.value.path()).read_text()
-                page.locator("#ai-open").click()
+                share(page, drug)
                 expect(page.locator("#ai-share")).to_be_visible()
                 for output in (training, page.locator("#ai-preview").input_value()):
                     assert drug in output
                     assert all(secret not in output for secret in ("Jamie", "Invented", "1989", "UHID: 500"))
                 page.locator("#ai-dialog .dismiss").click()
                 page.locator("#pharma-mode").click()
-                page.locator("#approve").click()
+                compare(page)
                 page.locator("#evidence-open").click()
                 page.locator("#evidence-list").get_by_text(drug, exact=True).first.click()
                 page.locator("#evidence-confirm").click()
@@ -268,16 +302,16 @@ def test_wrapped_form_matches_terminal_and_rejects_a_second_chart(tmp_path, monk
     source = tmp_path / "private-title.txt"
     source.write_text(text, encoding="utf-8")
     batch_scrub.main([str(source), str(tmp_path / "batch")])
-    monkeypatch.setattr("builtins.input", lambda _: "APPROVE")
+    monkeypatch.setattr("builtins.input", lambda q: "COMPARED" if "COMPARED" in q else "APPROVE")
     output = tmp_path / "reviewed.jsonl"
-    app.review(tmp_path / "batch", output)
+    app.review(tmp_path / "batch", output, source=source)
     expected = json.loads(output.read_bytes())
     with playwright.sync_playwright() as runtime:
         executable = shutil.which("chromium") or runtime.chromium.executable_path
         if not Path(executable).is_file():
             pytest.skip("Install Playwright Chromium to exercise the review UI.")
         browser = runtime.chromium.launch(executable_path=executable)
-        with ReviewServer(0, Scrubber(), "eng") as server:
+        with ReviewServer(0, Scrubber(), "eng", allowed_chat=["ChatGPT"]) as server:
             worker = threading.Thread(target=server.serve_forever)
             worker.start()
             try:
@@ -289,11 +323,11 @@ def test_wrapped_form_matches_terminal_and_rejects_a_second_chart(tmp_path, monk
                 page.locator(".import-open").first.click()
                 page.locator("#files").set_input_files(str(source))
                 expect(page.locator("#note")).to_contain_text("Drug name: metformin")
-                page.locator("#approve").click()
+                compare(page)
                 with page.expect_download() as download:
                     page.locator("#export").click()
                 assert json.loads(Path(download.value.path()).read_bytes()) == expected
-                page.locator("#ai-open").click()
+                share(page, "Drug name: metformin", "500 mg")
                 expect(page.locator("#ai-share")).to_be_visible()
                 for data in (page.locator("#ai-preview").input_value(), str(expected)):
                     assert "Drug name: metformin" in data and "500 mg" in data
@@ -311,3 +345,53 @@ def test_wrapped_form_matches_terminal_and_rejects_a_second_chart(tmp_path, monk
                 browser.close()
                 server.shutdown()
                 worker.join(timeout=5)
+
+
+@pytest.mark.parametrize("width", [390, 1366])
+def test_comparison_copy_and_local_defaults(width):
+    with playwright.sync_playwright() as runtime, ReviewServer(0, Scrubber(), "eng") as server:
+        executable = shutil.which("chromium") or runtime.chromium.executable_path
+        if not Path(executable).is_file():
+            pytest.skip("Install Playwright Chromium to exercise the review UI.")
+        browser = runtime.chromium.launch(executable_path=executable)
+        worker = threading.Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            page = browser.new_page(viewport={"width": width, "height": 844})
+            page.set_default_timeout(5000)
+            expect = playwright.expect
+            page.goto(f"http://127.0.0.1:{server.server_port}")
+            page.locator(".qitem").first.wait_for()
+            page.evaluate("navigator.clipboard.writeText = async s => { window.copied = s; }")
+            expect(page.locator("#record-status")).to_have_text("Unreviewed")
+            expect(page.locator("#copy")).to_be_disabled()
+            page.evaluate("document.querySelector('#copy').onclick()")
+            assert not page.evaluate("window.copied")
+            expect(page.locator("#ai-open")).to_be_hidden()
+            page.locator("#approve").click()
+            expect(page.locator("#compare-source")).to_contain_text("Meera Patil")
+            expect(page.locator("#compare-output")).not_to_contain_text("Meera Patil")
+            expect(page.locator("#compare-confirm")).to_be_disabled()
+            assert page.locator("#compare-dialog").evaluate("d => d.scrollWidth <= d.clientWidth")
+            page.locator("#compare-dialog .dismiss").last.click()
+            expect(page.locator("#copy")).to_be_disabled()
+            compare(page)
+            expect(page.locator("#compare-source")).to_be_empty()
+            expect(page.locator("#ai-open")).to_be_hidden()
+            page.locator("#copy").click()
+            copied = page.evaluate("window.copied")
+            assert "paracetamol 500 mg" in copied and "Meera" not in copied
+            page.locator("#approve").click()
+            expect(page.locator("#copy")).to_be_disabled()
+            expect(page.locator("#export")).to_be_disabled()
+            page.locator("#source-tab").click()
+            expect(page.locator("#note")).to_contain_text("Meera Patil")
+            page.locator("#mobile-clear:visible, #clear:visible").first.click()
+            expect(page.locator("#clear-dialog")).to_contain_text("clipboard history")
+            page.locator("#confirm-clear").click()
+            expect(page.locator("#note")).to_be_empty()
+            assert "Meera" not in page.locator("body").text_content()
+        finally:
+            browser.close()
+            server.shutdown()
+            worker.join(timeout=5)

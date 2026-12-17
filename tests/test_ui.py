@@ -16,7 +16,7 @@ def test_import_uses_row_identity_and_keeps_source_separate():
     source = "".join(pre + value for pre, value, kind in row["parts"]) + row["tail"]
     assert source == note
     assert row["clean"] == note.replace("Fiction Person", "<PERSON>").replace("04/03/2025", "<DATE>")
-    assert row["candidate"]["conversations"][1]["content"] == row["clean"]
+    assert row["candidate"]["text"] == row["clean"]
     assert "PRIVATE_COLUMN" not in json.dumps(row)
     assert not row["flags"] and row["counts"]["DATE"] == 1
 
@@ -24,7 +24,9 @@ def test_import_uses_row_identity_and_keeps_source_separate():
 def test_ineligible_record_can_be_inspected_without_export():
     row, = extract(b"brief text", ".txt", Scrubber(), "eng")
     assert row["issue"] == "short" and row["candidate"] is None
-    assert row["tail"] == "brief text"
+    # A lowercase pair can be highlighted as a possible name. The private
+    # source view must still show the entire original in either case.
+    assert "".join(a + b for a, b, _ in row["parts"]) + row["tail"] == "brief text"
     with pytest.raises(InputProblem):
         extract(b"[]", ".jsonl", Scrubber(), "eng")
 

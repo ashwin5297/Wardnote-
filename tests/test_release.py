@@ -104,7 +104,7 @@ def test_legacy_and_modified_batches_refused_before_export(tmp_path, monkeypatch
     with (tmp_path / "new/candidates.jsonl").open("a") as stream:
         stream.write(json.dumps(app.conversation(TAIL)) + "\n")
     with pytest.raises(InputProblem):
-        app.review(tmp_path / "new", target)
+        app.review(tmp_path / "new", target, source=BASE / "examples/synthetic.jsonl")
     assert not target.exists()
 
 
@@ -139,14 +139,14 @@ def test_terminal_resolves_without_saving_raw_text(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         batch_scrub.main([str(raw), str(batch)])
     assert not batch.exists()
-    answers = iter(["CLINICAL", "APPROVE", "APPROVE"])
+    answers = iter(["CLINICAL", "COMPARED", "APPROVE"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     batch_scrub.main([str(raw), str(batch), "--resolve"])
     for task in ("notes", "medications"):
         path = tmp_path / (task + ".jsonl")
         if task == "medications":
-            monkeypatch.setattr("builtins.input", lambda prompt: "y" if "Keep" in prompt else "APPROVE")
-        app.review(batch, path, task)
+            monkeypatch.setattr("builtins.input", lambda prompt: "y" if "Keep" in prompt else "COMPARED" if "COMPARED" in prompt else "APPROVE")
+        app.review(batch, path, task, source=raw)
         out = path.read_text()
         assert "500 mg" in out and "UHID: 500" not in out and "Jamie" not in out
     audit = (batch / "deid_audit_report.json").read_text()
@@ -191,10 +191,12 @@ def test_shift_nonstandard_dates_consistently():
 def test_receipt_for_confirmed_value_cannot_exempt_different_text():
     from src import release
     ranges = [[0, 3]]
-    proof = release.receipt(b"private", "500 mg", ranges)
+    data = dict(source="500 mg", note="500 mg", task="notes", compared=True, known=[], ranges=ranges,
+                inspection=release.inspection(b"private", "500 mg", "500 mg", [], ranges))
+    proof = release.review_token(b"private", data, comparing=True)
     for changed in [{"note": "500 mg", "ranges": [[0, 6]]}, {"note": "Bob etc", "ranges": ranges}]:
         with pytest.raises(InputProblem):
-            release.verified_ranges({**changed, "receipt": proof}, b"private")
+            release.review_token(b"private", {**data, **changed, "approval": proof})
 
 
 def test_pdf_preserves_reviewed_dose_but_destroys_chart_number(tmp_path, monkeypatch):

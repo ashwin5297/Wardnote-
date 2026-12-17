@@ -170,7 +170,10 @@ nav {
   color: var(--muted);
   border-radius: 5px;
 }
-.icon-btn:hover {
+.icon-btn:disabled {
+  opacity: .4;
+}
+.icon-btn:enabled:hover {
   background: #eaf0e6;
   color: var(--green);
 }
@@ -794,6 +797,23 @@ dialog {
 }
 dialog::backdrop {
   background: #15251dc4;
+}
+.storage-notice { color: var(--muted); font-size: 13px; margin: 12px 0 24px; line-height: 1.5; }
+#compare-dialog { width: min(960px, calc(100% - 24px)); }
+.compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; margin: 16px 0; }
+.compare-grid section { padding: 14px; background: var(--pale); border-radius: 8px; }
+.compare-grid section:first-child { background: #faf1dc; }
+.compare-grid h3 { font-size: 14px; margin-bottom: 10px; }
+.compare-grid section div { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 42vh; overflow: auto; line-height: 1.6; font-size: 14px; }
+.compare-check { display: flex; align-items: baseline; gap: 10px; font-size: 14px; line-height: 1.5; margin: 16px 0 0; }
+.compare-check input { accent-color: var(--green); }
+#ai-passages { margin-block: 12px; max-height: 32vh; overflow: auto; }
+#ai-passages .evidence-item { display: flex; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .compare-grid { grid-template-columns: minmax(0,1fr); }
+  .compare-grid section div { max-height: 23vh; }
+  #compare-dialog .modal-body { padding: 12px; }
+  #compare-dialog .dialog-actions { flex-wrap: wrap; }
 }
 .modal-body {
   padding: 20px 24px;

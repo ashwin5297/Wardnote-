@@ -1,0 +1,5 @@
+{"text":"RAVI SHARMA presented with fever. The patient continued oral fluids at home.","must_mask":["RAVI","SHARMA"],"must_keep":["fever","oral fluids"],"expected":"blocked"}
+{"text":"ravi sharma attended the clinic for fever. No adverse reactions were reported.","must_mask":["ravi","sharma"],"must_keep":["fever","No adverse reactions were reported."],"expected":"blocked"}
+{"text":"रवि शर्मा बुखार के साथ आए। The patient was advised oral fluids and rest.","must_mask":["रवि","शर्मा"],"must_keep":["बुखार के साथ आए","oral fluids"],"expected":"blocked"}
+{"text":"A 97-year-old retired lighthouse keeper attended for review. Continue metformin 500 mg daily.","must_mask":["97","lighthouse keeper"],"must_keep":["attended for review","metformin 500 mg daily"],"expected":"blocked"}
+{"text":"मरीज का नाम: कल्पित व्यक्ति\nUHID: SYN-0001\nContinue oral fluids. No rash was reported on review.","must_mask":["कल्पित","व्यक्ति","SYN-0001"],"must_keep":["Continue oral fluids.","No rash was reported"],"expected":"unreviewed"}

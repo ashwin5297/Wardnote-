@@ -22,7 +22,7 @@ INSTRUCTIONS = SKILL.read_text(encoding="utf-8").split("---", 2)[-1].strip()
 PHARMA_INSTRUCTIONS = PHARMA_SKILL.read_text(encoding="utf-8").split("---", 2)[-1].strip()
 FIELDS = tuple(evidence.CLINICAL)
 MAX_NOTE = 40000
-TAGS = re.compile(r"<(?:PERSON|UHID|ABHA|AADHAAR|PHONE|PAN|CONTACT|URL|DATE|ADDRESS|PIN|LOCATION|ORGANIZATION|PRIVATE)>")
+TAGS = re.compile(r"<(?:PERSON|UHID|ABHA|AADHAAR|PHONE|PAN|CONTACT|URL|DATE|ADDRESS|PIN|AGE|DESCRIPTOR|LOCATION|ORGANIZATION|PRIVATE)>")
 EXTRA = [
     ("Identity field", r"(?im)^\s*(?:doctor|consultant|attendant|next of kin|guardian|mother|father|spouse|village|taluka|ward|street|passport|voter id|beneficiary id|roll no|caregiver|अभिभावक|गाँव|गांव|मोबाइल)[ \t]*(?:name|number|no\.?)?[ \t]*[:=][ \t]*([^\n|;\t]+)"),
     ("Contact or ID number", r"(?<!\d)(?:\+?\d[() .-]*){9,17}\d(?!\d)"),
@@ -59,8 +59,8 @@ def prompt(note, profile="clinical"):
     return instructions + "\n\nReviewed note (JSON string)\n" + json.dumps(note, ensure_ascii=False)
 
 
-def signature(secret, note, expires, profile="clinical"):
-    data = f"{expires}\n{profile}\n{prompt(note, profile)}".encode()
+def signature(secret, note, expires, profile="clinical", destination=""):
+    data = json.dumps([str(expires), profile, destination, prompt(note, profile)]).encode()
     return hmac.new(secret, data, hashlib.sha256).hexdigest()
 
 
@@ -131,7 +131,33 @@ def privacy_findings(note, known, scrubber, exempt=()):
     return {"findings": {}}
 
 
-def check(note, known, scrubber, secret, profile="clinical", *, exempt=()):
+def excerpts(note, selected, ranges):
+    """Select by passage position so exemptions cannot migrate between identical words."""
+    units = list(evidence.passages(note_text(note)))
+    if (not isinstance(selected, list) or not 0 < len(selected) < len(units)
+            or any(type(i) is not int or not 0 <= i < len(units) for i in selected)
+            or selected != sorted(set(selected))):
+        raise InputProblem("Choose specific complete passages. Use local review for the whole record.")
+    parts, exempt = [], []
+    cursor = offset = 0
+    indices = set(selected)
+    for index, unit in enumerate(units):
+        start = note.index(unit, cursor)
+        cursor = start + len(unit)
+        if index not in indices:
+            continue
+        for a, b in ranges:
+            if start <= a < b <= cursor:
+                exempt.append([offset + a - start, offset + b - start])
+        parts.append(unit)
+        offset += len(unit) + 2
+    text = "\n\n".join(parts)
+    if list(evidence.passages(text)) != parts:
+        raise InputProblem("These passages need more context. Review locally.")
+    return text, exempt
+
+
+def check(note, known, scrubber, secret, profile="clinical", *, exempt=(), destination=""):
     note = note_text(note)
     evidence.fields(profile)
     result = privacy_findings(note, known, scrubber, exempt)
@@ -141,7 +167,7 @@ def check(note, known, scrubber, secret, profile="clinical", *, exempt=()):
     preview = prompt(note, profile)
     return {"findings": {}, "note": note, "preview": preview,
             "sha256": hashlib.sha256(preview.encode()).hexdigest(),
-            "ticket": f"{expires}.{signature(secret, note, expires, profile)}"}
+            "ticket": f"{expires}.{signature(secret, note, expires, profile, destination)}"}
 
 
 def checked_note(body, secret):
@@ -149,7 +175,7 @@ def checked_note(body, secret):
     ticket = body.get("ticket")
     if isinstance(ticket, str) and re.fullmatch(r"\d{1,12}\.[a-f0-9]{64}", ticket):
         expires, sig = ticket.split(".")
-        expected = signature(secret, note, expires, body.get("profile", "clinical"))
+        expected = signature(secret, note, expires, body.get("profile", "clinical"), body.get("provider", ""))
         if int(expires) >= time.time() and hmac.compare_digest(sig, expected):
             return note
     raise InputProblem("The preview changed or expired. Run the local privacy check again.")

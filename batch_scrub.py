@@ -1,6 +1,7 @@
 """Prepare private review artifacts from one file or one directory."""
 import argparse
 import csv
+import secrets
 from pathlib import Path
 import shutil
 import subprocess
@@ -8,7 +9,7 @@ import subprocess
 from src import hims, hl7, release
 from src.json_input import read_json
 from src.audit import Audit
-from src.export_medgemma import conversation, quality_issue, write_row
+from src.export_medgemma import quality_issue, write_row
 from src.scrubber import DEFAULT_BLOCKLIST, InputProblem, Scrubber, load_blocklist, local_analyzer
 
 EXTENSIONS = {".txt", ".csv", ".jsonl", ".json", ".hl7", ".pdf", ".png", ".jpg", ".jpeg"}
@@ -73,14 +74,30 @@ def prepare_record(row, scrubber, number, interactive):
     return review
 
 
+def input_files(source):
+    files = sorted(source.iterdir()) if source.is_dir() else [source]
+    if not files or any(not p.is_file() or p.suffix.lower() not in EXTENSIONS for p in files):
+        raise InputProblem("Supply supported files only.")
+    return files
+
+
+def original_records(source, language, blackout):
+    for path in input_files(source):
+        if blackout and path.suffix.lower() == ".pdf":
+            from src.pdf_redactor import source_text
+            yield {"text": source_text(path)}
+        else:
+            yield from records(path, language)
+
+
 def run(args):
     places = load_blocklist(args.blocklist)
     analyzer = local_analyzer(args.spacy_model, places) if args.spacy_model else None
     key = args.key_file.read_bytes() if args.key_file else None
     scrubber = Scrubber(places, key, args.surrogates, args.shift_dates, analyzer)
-    files = sorted(args.input.iterdir()) if args.input.is_dir() else [args.input]
-    if not files or any(not p.is_file() or p.suffix.lower() not in EXTENSIONS for p in files):
-        raise InputProblem("Supply supported files only.")
+    files = input_files(args.input)
+    print("Private staging only. Use encrypted storage outside cloud sync. "
+          "Unreviewed text, audit files and any PDFs remain until you remove them.")
     args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
     audit = Audit()
     try:
@@ -89,23 +106,25 @@ def run(args):
                 if path.suffix.lower() == ".pdf" and args.redact_pdf:
                     from src.pdf_redactor import reviewed_pdf
                     number = audit.rows["seen"] + 1
-                    result = reviewed_pdf(path, args.output / f"review-{number:06}.pdf",
-                                          lambda row: prepare_record(row, scrubber, number, args.resolve))
-                    save(args.output, out, audit, *result)
+                    raw, review = reviewed_pdf(path, args.output / f"review-{number:06}.pdf",
+                                               lambda row: prepare_record(row, scrubber, number, args.resolve))
+                    save(args.output, out, audit, {"text": raw}, review, blackout=True)
                 else:
                     for row in records(path, args.ocr_language):
-                        raw = row["text"]
                         review = prepare_record(row, scrubber, audit.rows["seen"] + 1, args.resolve)
-                        save(args.output, out, audit, raw, review)
+                        save(args.output, out, audit, row, review)
         if not audit.rows["seen"]:
             raise InputProblem("No clinical records found.")
         audit.write(args.output / "deid_audit_report.json")
+        for artifact in args.output.iterdir():
+            artifact.chmod(0o600)
     except BaseException:
         shutil.rmtree(args.output)
         raise
 
 
-def save(folder, out, audit, raw, review):
+def save(folder, out, audit, row, review, blackout=False):
+    raw = row["text"]
     clean, hits = review.clean, review.hits
     audit.rows["seen"] += 1
     number = audit.rows["seen"]
@@ -116,9 +135,11 @@ def save(folder, out, audit, raw, review):
         (folder / f"review-{number:06}.pdf").unlink(missing_ok=True)
         return
     (folder / f"review-{number:06}.txt").write_text(clean.strip() + "\n", encoding="utf-8")
-    write_row(out, conversation(clean))
+    write_row(out, release.unreviewed(clean))
     ranges = review.trimmed_ranges()
+    salt = secrets.token_hex(16)
     audit.verified_rows.append(dict(row=number, ranges=ranges,
+                                    salt=salt, source_digest=release.source_digest(row, salt), blackout=blackout,
                                     fingerprint=release.fingerprint(clean.strip(), ranges),
                                     decisions=[q["decision"] for q in review.questions]))
     audit.rows["candidates"] += 1
@@ -145,7 +166,7 @@ def main(argv=None):
         parser.exit(2, "Output already exists. Choose a fresh directory.\n")
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError, ImportError, csv.Error, EOFError):
         parser.exit(2, "Batch failed. Check input format, keys, supported PDF content and local dependencies.\n")
-    print("Review files and audit report prepared.")
+    print("Unreviewed files prepared. Compare against the original input with review --source before export.")
 
 
 if __name__ == "__main__":

@@ -118,9 +118,9 @@ def test_cli_keeps_review_decisions_separate(tmp_path, monkeypatch, task, extens
     source.write_text((json.dumps({"text": NOTE}) + "\n") * 2)
     batch_scrub.main([str(source), str(tmp_path / "batch")])
     output = tmp_path / ("approved." + extension)
-    choices = iter(["APPROVE", ""])
+    choices = iter(["COMPARED", "APPROVE", "COMPARED", ""])
     monkeypatch.setattr("builtins.input", lambda question: "y" if "Keep" in question else next(choices))
-    app.review(tmp_path / "batch", output, task)
+    app.review(tmp_path / "batch", output, task, source=source)
     if extension == "csv":
         rows = list(csv.DictReader(io.StringIO(output.read_text())))
         assert {r["record"] for r in rows} == {"1"}
