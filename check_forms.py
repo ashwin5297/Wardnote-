@@ -6,7 +6,7 @@ from pathlib import Path
 from src import ai
 from src.json_input import read_json
 from src.scrubber import DEFAULT_BLOCKLIST, Scrubber, load_blocklist, local_analyzer
-from src.ui import inspect_record
+from src.ui import inspect_record, revised_record
 
 
 NAMES = ("Patient name", "नाम", "मरीज का नाम", "患者姓名", "اسم المريض", "Nom du patient")
@@ -36,9 +36,20 @@ def validate_site(path, scrubber):
                         or not all(isinstance(t, str) and t.strip() and t in text for t in masks + retained)
                         or case["expected"] not in ("blocked", "unreviewed")):
                     raise ValueError()
+                clinical = case.get("confirm_clinical", [])
+                changes = case.get("review_edits", [])
+                if (not isinstance(changes, list) or not isinstance(clinical, list)
+                        or not all(isinstance(edit, dict) and set(edit) == {"text", "action"}
+                                   and edit["text"] in masks for edit in changes)
+                        or not all(isinstance(t, str) and t and any(t in item for item in retained)
+                                   for t in clinical)):
+                    raise ValueError()
                 row = inspect_record(case, scrubber)
                 checks = [row]
                 questions = row["questions"]
+                if any(sum(q["value"] == t for q in questions) != 1 for t in clinical):
+                    raise ValueError()
+                decisions = {q["id"]: "clinical" if q["value"] in clinical else "mask" for q in questions}
                 if questions:
                     # Repeat the original failure sequence. An age decision must
                     # not release another, unresolved identifier.
@@ -48,13 +59,29 @@ def validate_site(path, scrubber):
                         if not partial["blocked"] or partial["candidate"]:
                             raise ValueError()
                         checks.append(partial)
-                    decisions = {q["id"]: "mask" for q in questions}
                     checks.append(inspect_record(case, scrubber, decisions=decisions))
+                # Explicitly separate detector assertions from simulated local review.
+                automatic = [t for t in masks if t not in {edit["text"] for edit in changes}]
+                if any(t.casefold() in result["clean"].casefold() for result in checks for t in automatic):
+                    raise ValueError()
+                resolved = checks[-1]
+                if not resolved["candidate"]:
+                    raise ValueError()
+                edits = []
+                for edit in changes:
+                    note = checks[-1]["clean"]
+                    if note.count(edit["text"]) != 1:
+                        raise ValueError()
+                    edits.append({**edit, "start": note.index(edit["text"])})
+                    checks.append(revised_record({**case, "manual_terms": [], "decisions": decisions,
+                                                  "edits": edits}, scrubber))
             except (KeyError, TypeError, ValueError, RecursionError):
                 raise ValueError(f"Check the synthetic case on line {number}.") from None
-            if any(t.casefold() in result["clean"].casefold() for result in checks for t in masks):
+            final = checks[-1]
+            if not final["candidate"] or any(t.casefold() in final["clean"].casefold() for t in masks):
                 raise ValueError(f"Line {number} retained a private value.")
-            if any(t not in result["clean"] for result in checks for t in retained):
+            if any(t not in result["clean"] for result in checks for t in retained
+                   if not result["blocked"] or not any(word in t for word in clinical)):
                 raise ValueError(f"Line {number} lost clinical content.")
             if row["issue"] or row["blocked"] != (case["expected"] == "blocked"):
                 raise ValueError(f"Line {number} has an unexpected review state.")

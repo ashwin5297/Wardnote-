@@ -1,24 +1,24 @@
 "use strict";
+async function revise(doc, terms, decisions = {}, edits = doc.row.edits) {
+  const text = doc.row.parts.map(([before, value]) => before + value).join("") + doc.row.tail;
+  const identity = Object.fromEntries(doc.row.privacy_hints);
+  const response = await fetch("/api/review/revise", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Wardnote-Request": "review" },
+    body: JSON.stringify({
+      text, patient_id: identity.UHID || "", patient_name: identity.PERSON || "",
+      source_terms: doc.row.source_terms, manual_terms: terms, decisions, edits,
+    }),
+  });
+  const row = await response.json();
+  if (!response.ok) throw Error(row.error || "Could not prepare the preview.");
+  return row;
+}
+
 (() => {
   const dialog = $("redact-dialog");
   let revision = 0;
   let proposed = null;
-
-  async function revise(doc, terms, decisions = {}) {
-    const text = doc.row.parts.map(([before, value]) => before + value).join("") + doc.row.tail;
-    const identity = Object.fromEntries(doc.row.privacy_hints);
-    const response = await fetch("/api/review/revise", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Wardnote-Request": "review" },
-      body: JSON.stringify({
-        text, patient_id: identity.UHID || "", patient_name: identity.PERSON || "",
-        source_terms: doc.row.source_terms, manual_terms: terms, decisions,
-      }),
-    });
-    const row = await response.json();
-    if (!response.ok) throw Error(row.error || "Could not prepare the preview.");
-    return row;
-  }
 
   const resolver = $("resolve-dialog");
   const items = $("resolve-items");
@@ -34,6 +34,7 @@
     for (const q of doc.row.questions) {
       const label = el("label");
       const context = el("span");
+      context.dir = "auto";
       context.append(q.before, el("mark", "", q.value), q.after);
       const select = el("select");
       select.dataset.position = q.id;

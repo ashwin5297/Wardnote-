@@ -12,6 +12,7 @@
     <script defer src="/evidence.js"></script>
     <script defer src="/ai.js"></script>
     <script defer src="/redactions.js"></script>
+    <script defer src="/comparison.js"></script>
   </head>
   <body>
     <header class="mast">
@@ -36,6 +37,12 @@
       </div>
     </header>
     <main class="shell">
+      <div id="hospital-banner" hidden>
+        <i data-icon="shield"></i>
+        <div><strong id="hospital-title-policy">Hospital mode · External AI and copying are off.</strong>
+          <p>Exports and audit reports use your browser’s download location. Use a protected folder outside cloud sync. Clearing the session leaves saved files on your device.</p>
+        </div>
+      </div>
       <div class="hero">
         <div>
           <h1 id="page-title">Document review</h1>
@@ -59,6 +66,9 @@
             <option value="clinical">Extract clinical facts</option>
             <option value="medications">Extract medication evidence</option>
           </select>
+        </label>
+        <label id="language-options">Final review language
+          <select id="review-language" autocomplete="off" disabled></select>
         </label>
         <label id="pharma-options" hidden>Research format
           <select id="pharma-format">
@@ -148,7 +158,7 @@
                 <p id="safety-message" role="status"></p>
                 <button id="resolve-open" class="secondary">Resolve findings</button>
               </div>
-              <div class="note" id="note"></div>
+              <div class="note" id="note" dir="auto"></div>
             </section>
             <aside class="findings">
               <p class="overline">Extraction results</p>
@@ -196,8 +206,24 @@
           <i data-icon="download"></i><span id="export-label">Export JSONL</span>
         </button>
       </div>
-      <p class="storage-notice">Use encrypted storage outside cloud sync. Clearing this tab leaves downloads, clipboard history and batch files on your device.</p>
+      <p class="storage-notice">Exports go to your browser’s download folder or the location you choose when prompted. Use encrypted storage outside cloud sync. Clearing this tab leaves downloads, clipboard history and batch files on your device.</p>
     </main>
+    <dialog id="download-dialog" aria-labelledby="download-title">
+      <div class="modal-head">
+        <h2 id="download-title">Save to protected storage</h2>
+        <button class="icon-btn dismiss" aria-label="Cancel download"><i data-icon="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <strong id="download-name"></strong>
+        <p>Your browser saves this file in its download folder or asks you for a location. Wardnote cannot see the folder or verify its encryption. Check your browser settings before saving.</p>
+        <p>Clearing this session does not delete the file or its backups.</p>
+        <label class="compare-check"><input id="download-safe" type="checkbox" autocomplete="off" /> <span id="download-safe-text">I will save this file in approved encrypted storage outside cloud sync.</span></label>
+        <div class="dialog-actions">
+          <button class="secondary dismiss">Cancel</button>
+          <button id="download-confirm" class="primary" disabled>Download file</button>
+        </div>
+      </div>
+    </dialog>
     <dialog id="compare-dialog" aria-labelledby="compare-title">
       <div class="modal-head">
         <h2 id="compare-title">Compare before approval</h2>
@@ -209,12 +235,30 @@
           <section><h3>Private source</h3><div id="compare-source" dir="auto"></div></section>
           <section><h3>Proposed output</h3><div id="compare-output" dir="auto"></div></section>
         </div>
-        <p>Check unlabelled names, contacts, rare histories and locations. A job can identify someone even after their age is masked. Confirm doses and denials. If unsure, go back and redact or leave it unreviewed.</p>
-        <label class="compare-check"><input type="checkbox" id="authorized-reviewer" autocomplete="off" /> I am authorized to review this record for the selected purpose.</label>
-        <label class="compare-check"><input type="checkbox" id="compared" autocomplete="off" /> I compared the source and output and checked for missed identifiers and clinical errors.</label>
+        <section class="risk-review">
+          <h3>Could this still identify someone?</h3>
+          <p>Read across sentences. Several details together can point to one person. Check each group and remove unnecessary clues.</p>
+          <div id="risk-cues" hidden></div>
+          <div class="detail-controls">
+            <label><span id="detail-phrase-label">Phrase in proposed output</span>
+              <textarea id="detail-text" rows="1" maxlength="4000" placeholder="Select text above or type a phrase" spellcheck="false" autocomplete="off" autocorrect="off" dir="auto"></textarea>
+            </label>
+            <label><span id="detail-replace-label">Replace with</span><select id="detail-action"></select></label>
+            <button id="detail-apply" class="secondary" disabled>Apply change</button>
+          </div>
+          <div class="detail-feedback">
+            <span id="detail-status" role="status"></span>
+            <button id="detail-next" class="link-button" hidden>Next match</button>
+            <button id="detail-cancel" class="link-button" hidden>Clear selection</button>
+            <button id="detail-undo" class="link-button" hidden>Undo last change</button>
+          </div>
+          <div id="risk-checks"></div>
+        </section>
+        <label class="compare-check"><input type="checkbox" id="authorized-reviewer" autocomplete="off" /> <span id="authorized-reviewer-text">I am authorized to review this record for the selected purpose.</span></label>
+        <label class="compare-check"><input type="checkbox" id="compared" autocomplete="off" /> <span id="compared-text">I compared this version with the source and checked names, contact details, doses, negations and timelines.</span></label>
         <p id="compare-error" role="alert"></p>
         <div class="dialog-actions">
-          <button class="secondary dismiss">Go back</button>
+          <button id="compare-back" class="secondary dismiss">Go back</button>
           <button class="primary" id="compare-confirm" disabled>Approve record</button>
         </div>
       </div>
@@ -385,6 +429,12 @@
           ><button id="paste-tab" aria-pressed="false">Paste text</button>
         </div>
         <div id="file-pane">
+          <label class="ocr-options">Image OCR
+            <select id="ocr-language" autocomplete="off" disabled>
+              <option value="">Server default</option>
+            </select>
+          </label>
+          <p class="support">PNG and JPEG only. Install the selected Tesseract pack locally first. Text imports use all supported labels.</p>
           <input
             id="files"
             type="file"
@@ -401,7 +451,7 @@
         </div>
         <div id="paste-pane" hidden>
           <label for="pasted">Clinical text</label
-          ><textarea
+          ><textarea dir="auto"
             id="pasted"
             autocomplete="off"
             spellcheck="false"
@@ -493,14 +543,16 @@
         <h3>Review before export</h3>
         <p>
           Choose the authorized purpose and compare the source and de-identified
-          views. After approving a record, use Review evidence for local
+          views. Check what the combination of places, dates, jobs and events
+          could reveal. Select a phrase in the proposed output to redact or
+          generalize it. Check the revised text again. After approving a record, use Review evidence for local
           extraction. Only explicitly enabled AI destinations can receive selected passages.
           Approve quotations separately for each extraction task.
         </p>
         <h3>Local session</h3>
         <p>
           Uploads are processed by the local Python service using temporary
-          files. Refreshing the page clears imported records and approvals.
+          files when needed. Refreshing the page clears imported records and approvals.
           Downloads, clipboard history, terminal staging files and provider copies remain.
           Use a private encrypted folder outside cloud sync and follow your retention policy.
         </p>
@@ -514,8 +566,8 @@
         </button>
       </div>
       <div class="modal-body">
-        <p>Remove the open records and their approvals from this tab.</p>
-        <p>Downloads, clipboard history, batch files and copies already sent to a provider remain. Manage them separately under your hospital’s retention policy.</p>
+        <p>Remove open records, local edits, approvals and the unsaved audit from this tab.</p>
+        <p>Source files, downloads, saved audit reports, clipboard history, batch files, backups and copies already sent to a provider remain. Manage them separately under your hospital’s retention policy.</p>
         <div class="dialog-actions">
           <button class="secondary dismiss">Cancel</button
           ><button class="primary" id="confirm-clear">Clear session</button>

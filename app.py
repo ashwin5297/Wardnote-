@@ -10,8 +10,9 @@ from itertools import zip_longest
 from pathlib import Path
 
 import batch_scrub
-from src import ai, evidence, release
+from src import ai, evidence, final_review, release
 from src.json_input import read_json
+from src.languages import LANGUAGES
 from src.export_medgemma import conversation, quality_issue, reviewed_output, write_row
 from src.scrubber import DEFAULT_BLOCKLIST, InputProblem, Scrubber, load_blocklist, local_analyzer
 
@@ -60,11 +61,11 @@ def staged_records(folder, source, ocr_language, scrubber):
             yield number, original["text"], note, ranges
 
 
-def review(folder, target, task="notes", blocklist=DEFAULT_BLOCKLIST, *, source=None, ocr_language="eng"):
+def review(folder, target, task="notes", blocklist=DEFAULT_BLOCKLIST, *, source=None, ocr_language="eng", review_language="en"):
     scrubber = Scrubber(load_blocklist(blocklist))
     rows = staged_records(folder, source, ocr_language, scrubber)
     print("Staging files and exports persist after review.")
-    export_review(rows, target, task, scrubber)
+    export_review(rows, target, task, scrubber, review_language)
 
 
 def direct_records(files, ocr_language, scrubber):
@@ -82,21 +83,70 @@ def direct_records(files, ocr_language, scrubber):
         raise InputProblem("No clinical records found.")
 
 
-def review_direct(source, target, task="notes", blocklist=DEFAULT_BLOCKLIST, *, ocr_language="eng", spacy_model=None):
+def review_direct(source, target, task="notes", blocklist=DEFAULT_BLOCKLIST, *, ocr_language="eng", spacy_model=None, review_language="en"):
     places = load_blocklist(blocklist)
     analyzer = local_analyzer(spacy_model, places) if spacy_model else None
     scrubber = Scrubber(places, analyzer=analyzer)
     files = batch_scrub.input_files(source)
     rows = direct_records(files, ocr_language, scrubber)
     print("Direct review creates no candidate files. The approved export persists.")
-    export_review(rows, target, task, scrubber)
+    export_review(rows, target, task, scrubber, review_language)
 
 
-def export_review(rows, target, task, scrubber):
+def compare_version(number, raw, original, original_ranges, scrubber, review_language="en"):
+    """Require comparison of the latest revision in both terminal workflows."""
+    labels = LANGUAGES[review_language]
+    note, ranges, edits = original, original_ranges, []
+    while True:
+        print(f"\nRow {number} · Unreviewed · Private source\n" + visible(raw))
+        print("\nProposed output\n" + visible(note))
+        print("\n" + labels["title"])
+        for item in labels["checks"].values():
+            print(" • " + item)
+        cues = final_review.place_cues(note)
+        if cues:
+            print("Check place descriptions near " + ", ".join(map(visible, cues)))
+        print("Check names in every script, contacts, doses, negations and clinical timelines. "
+              "Skip any uncertain row.")
+        choice = input("Type COMPARED to confirm authorization, all four checks and comparison of this "
+                       "version, EDIT to change it, UNDO to revert the last change, or Enter to skip: ")
+        if choice == "COMPARED":
+            return note, ranges
+        if choice == "UNDO" and edits:
+            proposed = edits[:-1]
+        elif choice == "EDIT":
+            phrase = input("Exact phrase in the proposed output: ")
+            if not phrase.strip() or phrase not in note:
+                print("No matching phrase. No change applied.")
+                continue
+            start = note.index(phrase)
+            count = note.count(phrase)
+            if count > 1:
+                occurrence = input(f"Which occurrence (1 to {count})? ")
+                if not occurrence.isdecimal() or len(occurrence) > 8 or not 1 <= int(occurrence) <= count:
+                    print("Invalid occurrence. No change applied.")
+                    continue
+                for _ in range(int(occurrence) - 1):
+                    start = note.index(phrase, start + len(phrase))
+            for key, value in labels["replacements"].items():
+                print(f"  {key} → {value}")
+            action = input("Type the replacement key: ").strip().lower()
+            proposed = edits + [dict(start=start, text=phrase, action=action, language=review_language)]
+        else:
+            return None
+        try:
+            note, ranges = final_review.apply_edits(original, original_ranges, proposed, scrubber, [])
+            edits = proposed
+        except InputProblem as exc:
+            print(f"No change applied. {exc}")
+
+
+def export_review(rows, target, task, scrubber, review_language="en"):
     if target.exists():
         raise FileExistsError()
     print("Private review shows source identifiers. Turn off terminal logging. "
           "Use private, encrypted storage outside cloud sync.")
+    print("Approved export will persist at " + visible(str(target.resolve())))
     if task not in ("notes", *evidence.TASKS):
         raise InputProblem("Unsupported task.")
     if task == "pharma" and target.suffix.lower() not in (".csv", ".json"):
@@ -111,12 +161,10 @@ def export_review(rows, target, task, scrubber):
             if task == "pharma":
                 out.write(evidence.CSV_HEADER if csv_output else "[")
             for record, (number, raw, note, ranges) in enumerate(rows, 1):
-                print(f"\nRow {number} · Unreviewed · Private source\n" + visible(raw))
-                print("\nProposed output\n" + visible(note))
-                print("Check names in every script, contacts, rare age and occupation combinations, "
-                      "and the meaning of doses and denials. Skip any uncertain row.")
-                if input("Type COMPARED to confirm you are authorized and checked both texts, or Enter to skip: ") != "COMPARED":
+                compared = compare_version(number, raw, note, ranges, scrubber, review_language)
+                if not compared:
                     continue
+                note, ranges = compared
                 if task == "notes":
                     result = {"row": conversation(note)}
                 else:
@@ -167,6 +215,7 @@ def main():
     direct.add_argument("--spacy-model", help="installed English spaCy model for Presidio")
     for command in (p, direct):
         command.add_argument("target", type=Path)
+        command.add_argument("--review-language", choices=LANGUAGES, default="en", help="final risk checks and replacements")
         command.add_argument("--ocr-language", default="eng", help="OCR language used for the source")
         command.add_argument("--task", choices=["notes", *evidence.TASKS], default="notes",
                              help="notes, clinical or medications for training JSONL, pharma for research CSV or JSON")
@@ -175,10 +224,10 @@ def main():
     try:
         if args.command == "review-direct":
             review_direct(args.source, args.target, args.task, args.blocklist,
-                          ocr_language=args.ocr_language, spacy_model=args.spacy_model)
+                          ocr_language=args.ocr_language, spacy_model=args.spacy_model, review_language=args.review_language)
         else:
             review(args.folder, args.target, args.task, args.blocklist,
-                   source=args.source, ocr_language=args.ocr_language)
+                   source=args.source, ocr_language=args.ocr_language, review_language=args.review_language)
     except InputProblem as exc:
         parser.exit(2, f"{exc}\n")
     except (OSError, EOFError, ValueError, IndexError, KeyError, TypeError, RecursionError,

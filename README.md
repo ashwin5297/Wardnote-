@@ -53,6 +53,10 @@ python3 -m venv .venv
 
 Open [http://127.0.0.1:8765](http://127.0.0.1:8765) on the same laptop. Start with the three synthetic examples. Keep the terminal open while you work. Press **Ctrl+C** to stop the server.
 
+**On a hospital workstation**, add `--hospital-mode` to the last command, for example `python app.py ui --hospital-mode` in an active virtual environment. Look for the **Hospital mode** banner. This disables external AI and built-in copying. Set the browser to ask where to save files. [Hospital mode and protected downloads](docs/user-guide.md#hospital-mode)
+
+**Choose a final review language.** English, Mandarin Chinese (Simplified), Hindi, Spanish, Modern Standard Arabic, French, Bengali, Portuguese, Indonesian and Urdu are available for the risk checks, replacement choices and approval statements. The note stays in the source language unless you change a phrase. [Language settings and offline OCR](docs/user-guide.md#choose-a-language) · [Ten synthetic forms](examples/synthetic-languages.jsonl)
+
 ## Try a review
 
 What if the patient’s hospital ID and the dose of a medicine are both `500`? Wardnote asks a reviewer to decide what the number means in context.
@@ -76,10 +80,10 @@ What if the patient’s hospital ID and the dose of a medicine are both `500`? W
    No adverse reactions were reported.
    ```
 
-4. If you spot a missed identifier, go back, use **Redact text** and repeat the comparison. Check unlabelled names, exact ages, occupations and rare stories as well as clinical facts. If unsure, leave the record unreviewed.
-5. Confirm your authorization for this task and that you compared both texts, select **Approve record**, then **Export JSONL**. The built-in Copy button requires the same approval as export. Changing the redactions clears prior approvals.
+4. Under **Could this still identify someone?**, check exact ages and dates, small places, rare jobs or diagnoses, and distinctive events. Read across sentences. Select a revealing phrase in the proposed output, choose a redaction or broader description and click **Apply change**.
+5. Every edit clears prior approvals for all tasks. Compare the latest version, complete the four checks and confirm your authorization. Select **Approve record**, then **Export JSONL**. If unsure, leave the record unreviewed.
 
-**A job title can identify someone even when their age is hidden.** Wardnote now checks for occupations separately. Try the invented cases in [the local template tests](examples/synthetic-site.jsonl). For a flagged occupation, choose **Mask as private** or leave the record blocked. [Occupation review and limitations](docs/user-guide.md#review-age-and-occupation)
+**A nearby landmark can still identify someone.** In the first [synthetic hospital example](examples/synthetic-hospital.jsonl), the age and job are masked but the ferry stop still gives away a small community. [See how to generalize that phrase](docs/user-guide.md#review-combinations-of-details) while keeping the dose and 48-hour follow-up.
 
 ## Choose an output
 
@@ -116,9 +120,9 @@ Local file review works offline. A live FHIR lookup sends a request to your conf
 Automated checks can miss names, local spellings and rare combinations of clinical details. Treat source files, review folders and outputs as sensitive. Validate detection in each language and hospital template, review every release and obtain authorization for its specific use. Keep patient records, credentials and private blocklists out of GitHub, including issues and screenshots.
 
 - [Indian legal and ethics notes](docs/india-governance.md) · [Regional privacy coverage](docs/regional-hims.md#regional-privacy-coverage)
-- [Test the installation and 960 synthetic form layouts](docs/user-guide.md#run-the-tests) · [Check your own synthetic templates](docs/user-guide.md#test-local-templates) · [Version 0.9.1 changes](docs/release-0.9.1.md)
+- [Test the installation and 960 synthetic form layouts](docs/user-guide.md#run-the-tests) · [Check your own synthetic templates](docs/user-guide.md#test-local-templates) · [Version 0.10.0 changes](docs/release-0.10.md)
 
-**Upgrading from 0.9.0 or earlier?** Open the originals again. Older batches lack the updated occupation checks. For staged review, prepare a fresh batch and supply `--source` with the original file or folder. [Try the synthetic example](docs/user-guide.md#try-it-with-the-synthetic-visits)
+**Upgrading from 0.9.1 or earlier?** Reimport the originals to run the updated checks. For staged review, prepare a fresh batch and supply `--source` with the original file or folder. [Try the synthetic example](docs/user-guide.md#try-it-with-the-synthetic-visits)
 
 ## Share Wardnote or contribute
 

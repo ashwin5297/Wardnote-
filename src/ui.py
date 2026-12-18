@@ -13,7 +13,8 @@ from urllib.parse import urlsplit
 
 from batch_scrub import EXTENSIONS, records
 from .json_input import read_json
-from . import ai, evidence, hims, release
+from .languages import LANGUAGES
+from . import ai, evidence, final_review, hims, release
 from .fhir_client import FhirClient
 from .hims import MAX_BYTES, MAX_CHARS, MAX_ROWS
 from .audit import Audit
@@ -52,7 +53,7 @@ The patient was referred from JJ Hospital for a routine specialist assessment on
 }
 
 
-def inspect_record(row, scrubber, *, manual_terms=(), decisions=None):
+def inspect_record(row, scrubber, *, manual_terms=(), decisions=None, edits=None):
     # Use the browser textarea line ending convention before collecting offsets.
     raw = row["text"].replace("\r\n", "\n").replace("\r", "\n")
     row = {**row, "text": raw}
@@ -68,12 +69,22 @@ def inspect_record(row, scrubber, *, manual_terms=(), decisions=None):
     for hit in hits:
         parts.append([raw[last:hit.start], raw[hit.start:hit.end], hit.kind])
         last = hit.end
+    edits = [] if edits is None else edits
+    ranges = review.exempt
+    if edits:
+        if review.blocked:
+            raise InputProblem("Resolve all findings before final edits. Undo final edits before changing earlier decisions.")
+        known = ([[k, b] for _, b, k in parts] +
+                 [[k, v] for k, v in zip(("UHID", "PERSON"), identity) if v] +
+                 [[k, v] for k, v in row.get("source_terms", ())] +
+                 [["MANUAL", term] for term in manual_terms])
+        clean, ranges = final_review.apply_edits(clean, ranges, edits, scrubber, known)
     issue = quality_issue(raw) or quality_issue(clean)
     return dict(parts=parts, tail=raw[last:], clean=clean, counts=audit.counts,
                 privacy_hints=[[kind, value] for kind, value in zip(("UHID", "PERSON"), identity) if value],
                 source_terms=row.get("source_terms", []),
                 flags=audit.flags, issue=issue, blocked=review.blocked, questions=review.questions,
-                residual=review.residual, ranges=review.exempt,
+                residual=review.residual, ranges=ranges, edits=edits, place_cues=final_review.place_cues(clean),
                 status="unreviewed", manual_terms=list(manual_terms),
                 candidate=None if issue or review.blocked else release.unreviewed(clean))
 
@@ -96,7 +107,10 @@ def revised_record(payload, scrubber):
         for pair in source_terms
     ):
         raise InputProblem("Invalid structured identity fields.")
-    return inspect_record(payload, scrubber, manual_terms=terms, decisions=payload.get("decisions"))
+    edits = payload.get("edits", [])
+    if not isinstance(edits, list):
+        raise InputProblem("Invalid final review edits.")
+    return inspect_record(payload, scrubber, manual_terms=terms, decisions=payload.get("decisions"), edits=edits)
 
 
 def extract(payload, suffix, scrubber, language, *, private_dir=None):
@@ -131,14 +145,19 @@ def inspect_rows(rows, scrubber):
 
 class ReviewServer(ThreadingHTTPServer):
     daemon_threads = True
+    # Scripts, local fonts and policy requests load concurrently on startup.
+    request_queue_size = 32
 
     def __init__(self, port, scrubber, language, providers=None, fhir=None, *, allowed_chat=(), private_dir=None,
-                 clipboard=True):
+                 clipboard=True, hospital_mode=False):
         super().__init__(("127.0.0.1", port), Handler)
         self.scrubber = scrubber
         self.language = language
         self.fhir = fhir
         self.private_dir = private_dir
+        self.hospital_mode = hospital_mode
+        if hospital_mode:
+            providers, allowed_chat, clipboard = {}, (), False
         self.providers = providers or {}
         self.clipboard = clipboard
         self.destinations = {name: "existing chat" for name in allowed_chat
@@ -192,8 +211,13 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/api/hims/options":
             return self.emit(200, hims.catalog(self.server.fhir is not None))
+        if path == "/api/session":
+            return self.emit(200, {"hospital_mode": self.server.hospital_mode,
+                                   "languages": LANGUAGES, "ocr": self.server.language})
         if path == "/api/ai/options":
             return self.emit(200, {"providers": self.server.destinations, "clipboard": self.server.clipboard})
+        if self.server.hospital_mode and path in ("/wardnote-extract.zip", "/wardnote-pharma.zip"):
+            return self.emit(403, {"error": "AI sharing is disabled in hospital mode."})
         if path == "/wardnote-extract.zip":
             return self.send_data(200, ai.skill_archive(), "application/zip")
         if path == "/wardnote-pharma.zip":
@@ -244,7 +268,12 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > MAX_BYTES:
                 return self.emit(413, {"error": "Choose a nonempty file up to 12 MiB."})
-            result = extract(self.rfile.read(length), "." + match[1], self.server.scrubber, self.server.language,
+            # Only accept a language code from the local menu, never a path or OCR arguments.
+            code = self.headers.get("X-Wardnote-OCR", "")
+            if code and code not in LANGUAGES:
+                raise InputProblem("Select an available OCR language.")
+            language = LANGUAGES[code]["ocr"] if code else self.server.language
+            result = extract(self.rfile.read(length), "." + match[1], self.server.scrubber, language,
                              private_dir=self.server.private_dir)
             self.emit(200, {"rows": result})
         except InputProblem as exc:
@@ -326,6 +355,8 @@ class Handler(BaseHTTPRequestHandler):
             self.emit(422, {"error": "Invalid evidence request."})
 
     def ai_request(self):
+        if self.server.hospital_mode:
+            return self.emit(403, {"error": "AI sharing is disabled in hospital mode."})
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 2_000_000:
@@ -370,6 +401,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--private-dir", type=Path, help="existing private, encrypted, non-syncing folder for temporary imports")
+    parser.add_argument("--hospital-mode", action="store_true",
+                        help="disable external AI and copying and confirm protected downloads")
     parser.add_argument("--no-clipboard", action="store_true", help="disable built-in copy and manual chat sharing")
     parser.add_argument("--blocklist", type=Path, default=DEFAULT_BLOCKLIST)
     parser.add_argument("--spacy-model", help="installed local English NER model")
@@ -379,19 +412,25 @@ def main(argv=None):
     parser.add_argument("--allow-ai", action="append", default=[], choices=["ChatGPT", "Claude", "OpenAI", "Anthropic"],
                         help="allow one institution-approved chat or API destination (repeatable)")
     args = parser.parse_args(argv)
+    if args.hospital_mode and (args.enable_ai_api or args.allow_ai):
+        parser.error("Hospital mode disables all AI destinations. Remove --allow-ai and --enable-ai-api.")
     try:
         places = load_blocklist(args.blocklist)
         analyzer = local_analyzer(args.spacy_model, places) if args.spacy_model else None
-        providers = {k: v for k, v in ai.configured_providers().items()
+        providers = {k: v for k, v in (ai.configured_providers() if args.enable_ai_api else {}).items()
                      if args.enable_ai_api and k in args.allow_ai}
         if args.enable_ai_api and not providers:
             raise InputProblem("Choose --allow-ai OpenAI or --allow-ai Anthropic and configure its API key and model.")
         fhir = FhirClient(args.fhir_base, os.getenv("WARDNOTE_FHIR_TOKEN")) if args.fhir_base else None
         server = ReviewServer(args.port, Scrubber(places, analyzer=analyzer), args.ocr_language, providers, fhir,
-                              allowed_chat=args.allow_ai, private_dir=args.private_dir, clipboard=not args.no_clipboard)
+                              allowed_chat=args.allow_ai, private_dir=args.private_dir, clipboard=not args.no_clipboard,
+                              hospital_mode=args.hospital_mode)
     except (OSError, ImportError, ValueError, OverflowError) as exc:
         parser.exit(2, f"Could not start the review interface. {exc}\n")
     with server:
+        if args.hospital_mode:
+            print("Hospital mode. External AI and clipboard copying are disabled. "
+                  "Set your browser download location to protected storage. Files remain after clearing.")
         print(f"Wardnote is ready at http://127.0.0.1:{server.server_port}   (Ctrl+C to stop)", flush=True)
         try:
             server.serve_forever()

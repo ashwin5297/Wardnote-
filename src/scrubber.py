@@ -29,19 +29,30 @@ NATIONAL_LABEL = (r"(?:SSN|social security number|NHS (?:number|no\.?)|NHI(?: nu
                   r"health card (?:number|no\.?)|Emirates ID|Iqama(?: number)?|national ID(?: number)?|"
                   r"numéro de sécurité sociale|CPF|CNS|CURP|cédula(?: de identidad)?|DNI|NRIC|MyKad|"
                   r"رقم الهوية|رقم الإقامة|身份证号|身分證號|マイナンバー)")
-CHART_LABEL = (r"(?:UHID|MRN|patient[ \t]*ID|hospital[ \t]*ID|"
+# Printed UHID labels are often transcribed with a one or a lower-case L.
+CHART_LABEL = (r"(?:UH[I1l]D|MRN|patient[ \t]*ID|hospital[ \t]*ID|"
+               r"病历号|病歷號|住院号|患者编号|रोगी संख्या|मरीज संख्या|रोगी आईडी|"
+               r"(?:número|nº|n°) de historia clínica|historia clínica|رقم الملف الطبي|رقم المريض|"
+               r"numéro de dossier|n° de dossier|রোগীর নম্বর|রোগীর আইডি|número do prontuário|prontuário|"
+               r"(?:nomor|no\.?) rekam medis|no\.? rm|مریض نمبر|مریض کا نمبر|فائل نمبر|"
                r"(?:IPD?|OPD?|CR|MR|hospital|medical[ \t]+record)[ \t]*(?:number|no\.?))")
 VISIT_LABEL = r"(?:visit|encounter|admission|accession|lab|report|specimen|order)[ \t]+(?:id|number|no\.?)"
-PHONE_LABEL = (r"(?:phone|mobile|contact|tel(?:ephone)?|मोबाइल|मोबाईल|தொலைபேசி)"
+PHONE_LABEL = (r"(?:phone|mobile|contact|tel(?:ephone)?|मोबाइल|मोबाईल|தொலைபேசி|फोन|फ़ोन|"
+               r"电话|手機|電話|手机号|teléfono|رقم الهاتف|الهاتف|téléphone|ফোন|মোবাইল|telefone|"
+               r"(?:nomor )?telepon|ফোন নম্বর|فون نمبر|موبائل نمبر)"
                r"(?:[ \t]+(?:no\.?|number|नंबर|क्रमांक|எண்))?")
-BIRTH_LABEL = r"(?:DOB|D\.O\.B\.?|birth date|date of birth|जन्म तिथि|जन्मतारीख|fecha de nacimiento|date de naissance|出生日期)"
-ADDRESS_LABEL = r"(?:address|residence|पता|पत्ता|முகவரி|village|taluka|ward|street|city|district|गाँव|गांव|dirección|adresse|地址)"
+BIRTH_LABEL = (r"(?:DOB|D\.O\.B\.?|birth date|date of birth|जन्म तिथि|जन्मतारीख|fecha de nacimiento|date de naissance|出生日期|"
+               r"تاريخ الميلاد|জন্ম তারিখ|জন্মতারিখ|data de nascimento|tanggal lahir|تاریخ پیدائش|تاریخِ پیدائش)")
+ADDRESS_LABEL = (r"(?:address|residence|पता|पत्ता|முகவரி|village|taluka|ward|street|city|district|गाँव|गांव|"
+                 r"dirección|domicilio|adresse|地址|住址|العنوان|ঠিকানা|endereço|alamat|پتہ|پتا)")
 PERSON_LABEL = (r"(?:patient(?:['’]s)?(?:[ \t]+name)?|name|नाम|(?:रोगी|मरीज|मरीज़) का नाम|"
                 r"रुग्णाचे नाव|நோயாளியின் பெயர்|nombre del paciente|nome do paciente|nom du patient|"
-                r"Patientenname|jina la mgonjwa|nama pasien|اسم المريض|患者姓名|患者氏名)")
+                r"Patientenname|jina la mgonjwa|nama pasien|اسم المريض|اسم المريضة|患者姓名|患者氏名|姓名|"
+                r"রোগীর নাম|مریض کا نام|مریضہ کا نام|nombre completo|nom et prénom|nome completo)")
 RELATIVE_LABEL = (r"(?:(?:father|mother|parent|emergency contact|guardian|spouse|attendant|doctor|consultant|"
                   r"caregiver|डॉक्टर|अभिभावक)(?:['’]s)?(?:[ \t]+name)?|next of kin|पिता का नाम|पति का नाम|"
-                  r"वडिलांचे नाव|தந்தையின் பெயர்)")
+                  r"वडिलांचे नाव|தந்தையின் பெயர்|监护人姓名|nombre del tutor|اسم ولي الأمر|nom du tuteur|"
+                  r"অভিভাবকের নাম|nome do responsável|nama wali|سرپرست کا نام)")
 OTHER_ID_LABEL = r"(?:passport|voter id|beneficiary id|roll no)"
 # Use the same labels to find a field and to stop its neighbour. A missing
 # boundary can expose the name in the previous column or hide the next dose.
@@ -49,7 +60,9 @@ PRIVATE_LABEL = "(?:" + "|".join((
     NATIONAL_LABEL, CHART_LABEL, VISIT_LABEL, PHONE_LABEL, BIRTH_LABEL, ADDRESS_LABEL,
     PERSON_LABEL, RELATIVE_LABEL, occupations.LABEL, OTHER_ID_LABEL, r"(?:aadhaar|aadhar|abha|pan)(?: (?:id|number|no\.?))?",
 )) + ")"
-COLUMN = (r"(?:" + PRIVATE_LABEL + r"|age|gender|sex|dose|treatment|admission|rx|plan|bp|blood pressure|"
+COLUMN = (r"(?:" + PRIVATE_LABEL + r"|" + occupations.AGE_LABEL + r"|gender|sex|dose|treatment|admission|rx|plan|bp|blood pressure|"
+          r"药物|藥物|剂量|劑量|诊断|药名|दवा|खुराक|निदान|medicamento|dosis|diagnóstico|الدواء|الجرعة|التشخيص|"
+          r"médicament|posologie|diagnostic|ওষুধ|মাত্রা|রোগ নির্ণয়|obat|dosis|diagnosis|دوا|خوراک|تشخیص|"
           r"pulse|weight|height|spo2|hr|rr|temperature|glucose|platelets?|hba1c|state|history|"
           r"clinical course|follow[ -]up|allergies|discharge plan|" + CLINICAL_TERMS + r"(?: +name)?) *[:：=#]")
 WRAPPED = r"(?:(?:\r\n?|\n)[ \t]*)+(?=\S)(?!" + COLUMN + r")"
@@ -66,6 +79,8 @@ VALUE = SEPARATOR + r"([^\r\n;|\t]+?)" + FIELD_END
 CHART = (r"\b(?P<label>" + CHART_LABEL + r")"
          r"(?:[ \t]+(?:number|no\.?))?(?:[ \t]*[:：#=-]" + AFTER_SEPARATOR +
          r"|[ \t]+)((?!(?:no|number)\b)\w(?:[\w/.-]*[\w/-])?)")
+OCR_CHART = re.compile(r"\b" + CHART_LABEL + r"(?:[ \t]+(?:number|no\.?))?[ \t]*[:：#=]"
+                       + AFTER_SEPARATOR + r"([^\s|,;]*)", re.I)
 VISIT = re.compile(r"\b" + VISIT_LABEL + SEPARATOR + r"(\w(?:[\w/.-]*[\w/-])?)", re.I)
 NATIONAL = re.compile(FIELD_START + NATIONAL_LABEL + r"[ \t]*[:：=#]" + AFTER_SEPARATOR +
                       r"([^\r\n,;|\t]+?)(?=,|" + FIELD_END + r")", re.I | re.M)
@@ -119,6 +134,7 @@ HEADINGS = {"patient name", "patient id", "date of birth", "birth date", "father
             "spouse name", "guardian name", "adverse reactions", "clinical course", "discharge plan",
             "review date", "blood pressure", "heart rate", "chief complaints", "medical history",
             "discharge summary", "follow up", "follow-up", "family history", "past medical history",
+            "nursing note", "transfer note", "opd record", "adr report",
             "discharge date", "admission date", "date of discharge", "date of admission",
             "hospital no", "hospital number", "medical record number", "medical record no",
             "emergency contact", "emergency contact name", "parent name", "doctor name", "consultant name"}
@@ -145,6 +161,13 @@ DEFAULT_BLOCKLIST = Path(__file__).resolve().parents[1] / "custom_hospital_block
 
 if not DEFAULT_BLOCKLIST.is_file():
     DEFAULT_BLOCKLIST = Path(sysconfig.get_path("data")) / "share/india-hospital-deid/custom_hospital_blocklist.txt"
+
+
+def check_ocr_charts(text):
+    """A partial match on a damaged first token could leave a chart suffix exposed."""
+    for field in OCR_CHART.finditer(text):
+        if not re.fullmatch(CHART, field[0].removesuffix("."), re.I):
+            raise InputProblem("Unreadable chart number. Verify the scanned page and import corrected text locally.")
 
 
 def spellings(value):
@@ -243,8 +266,9 @@ def ambiguous(text, hit):
         return not re.search(r"\b(?:pin(?: code)?|postal(?: code)?|zip)[ :#=-]*$", left, re.I)
     if hit.kind in ("UHID", "ADDRESS") and value.isdigit():
         return bool(re.search(r"^(?:[.,]\d+)?\s*(?:mg|g|kg|mcg|[µμ]g|ml|mmol|units?|iu|days?|weeks?|"
-                              r"months?|years?|hours?|mg/dl|cells?|bpm|mmhg)\b|^%", right, re.I)
-                    or re.search(r"\b(?:platelets?|glucose|pulse|dose|wbc|count|hba1c|hr|bp)[ :=]*$", left, re.I))
+                              r"months?|years?|hours?|mg/dl|cells?|bpm|mmhg|ملغ|مليغرام|मिलीग्राम|মিলিগ্রাম|ملی گرام)\b|^%|^\s*毫克", right, re.I)
+                    or re.search(r"\b(?:platelets?|glucose|pulse|dose|wbc|count|hba1c|hr|bp|剂量|劑量|खुराक|"
+                                 r"dosis|الجرعة|posologie|মাত্রা|خوراک)[ :：=]*$", left, re.I))
     if hit.kind == "PERSON" and hit.score == .5:
         return True
     if hit.kind == "PERSON" and re.search(r"^(?:['’]s)?\s+(?:disease|syndrome|score)\b", right, re.I):
@@ -294,11 +318,15 @@ class Scrubber:
             for match in pattern.finditer(text):
                 if kind == "UHID":
                     label = re.sub(r"[\s.]", "", match["label"].casefold())
+                    if label in ("uh1d", "uhld"):
+                        label = "uhid"
                     if label in ("mrno", "mrnumber", "medicalrecordnumber", "medicalrecordno"):
                         label = "mrn"
                     if label in ("hospitalno", "hospitalnumber"):
                         label = "hospitalid"
-                    if label in ("uhid", "mrn", "patientid", "hospitalid"):
+                    # Multiple visit numbers may occur in one chart. Repeated patient
+                    # ID fields in any language must still identify one patient.
+                    if not re.fullmatch(r"(?:ipd?|opd?|cr)(?:no|number)", label):
                         value = normalize(match[match.lastindex])
                         if charts.setdefault(label, value) != value:
                             raise InputProblem("Conflicting patient IDs. Split records by patient before importing.")

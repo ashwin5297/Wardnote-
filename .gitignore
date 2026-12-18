@@ -17,6 +17,8 @@
 !/examples/synthetic.jsonl
 !/examples/synthetic-pharma.jsonl
 !/examples/synthetic-site.jsonl
+!/examples/synthetic-hospital.jsonl
+!/examples/synthetic-languages.jsonl
 !/src/web/
 !/src/web/*.html
 !/src/web/*.css
@@ -25,6 +27,7 @@
 !/src/web/fonts/*.ttf
 !/src/web/fonts/*-OFL.txt
 !/docs/wardnote-review.png
+!/docs/wardnote-comparison.png
 !/docs/wardnote-social.png
 !/src/wardnote-extract/
 !/src/wardnote-extract/SKILL.md

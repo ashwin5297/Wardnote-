@@ -28,6 +28,8 @@ jobs:
       - run: python check_offline.py
       - run: python check_forms.py
       - run: python check_forms.py --site-cases examples/synthetic-site.jsonl
+      - run: python check_forms.py --site-cases examples/synthetic-hospital.jsonl
+      - run: python check_forms.py --site-cases examples/synthetic-languages.jsonl
       - run: python -m pytest -q -ra
       - name: Exercise installed entry points outside the checkout
         working-directory: ${{ runner.temp }}

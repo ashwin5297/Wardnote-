@@ -1396,3 +1396,82 @@ dialog::backdrop {
   padding: 8px;
   max-width: 100%;
 }
+
+#hospital-banner {
+  display: flex;
+  gap: 12px;
+  padding: 14px 18px;
+  margin-top: 18px;
+  color: var(--green);
+  background: #e4efe5;
+  border: 1px solid #c4dac9;
+  border-radius: 9px;
+  line-height: 1.5;
+}
+#hospital-banner p { font-size: 13px; margin-top: 2px; }
+#hospital-banner .ico { flex-shrink: 0; }
+.risk-review {
+  padding: 16px 0;
+  border-block: 1px solid var(--line);
+}
+.risk-review h3 { font-size: 17px; color: var(--green); }
+.risk-review p, .detail-feedback, #risk-cues { font-size: 13px; color: var(--muted); line-height: 1.5; margin-top: 6px; }
+#compare-output mark { background: #fcda87; color: var(--ink); }
+#risk-cues, .detail-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.risk-review .link-button {
+  border: none;
+  background: transparent;
+  color: var(--green);
+  padding: 5px 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 600;
+}
+#risk-cues button { background: #faf1dc; padding: 5px 9px; border-radius: 6px; text-decoration: none; }
+.risk-review .link-button:hover, #risk-cues button:hover { background: #e5eee0; }
+.detail-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: end;
+  margin-top: 12px;
+}
+.detail-controls label { display: grid; min-width: 0; gap: 5px; font-weight: 600; font-size: 13px; }
+#detail-text, #detail-action {
+  min-width: 0;
+  font: 14px var(--sans);
+  color: var(--ink);
+  min-height: 40px;
+  margin: 0;
+  padding: 9px;
+  border-radius: 6px;
+  background: white;
+  border: 1px solid #b7c6b3;
+}
+#detail-apply { min-height: 40px; }
+#risk-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+#risk-checks label { margin: 0; }
+#compare-error:not(:empty) { color: #922f1c; margin-top: 12px; }
+@media (max-width: 740px) {
+  .detail-controls, #risk-checks { grid-template-columns: minmax(0, 1fr); }
+  #detail-text, #detail-action { font-size: 16px; }
+}
+#language-options { margin-inline-start: auto; }
+.ocr-options { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); }
+#ocr-language {
+  min-width: 0;
+  flex: 1;
+  padding: 8px;
+  font: inherit;
+  color: var(--green);
+  border: 1px solid #cdd6c8;
+  border-radius: 6px;
+  background: var(--paper);
+}
+.ocr-options + p { margin: 8px 0 16px; }
+#compare-dialog .detail-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 32%) fit-content(28%); }
+#detail-apply, #compare-confirm { height: auto; white-space: normal; overflow-wrap: anywhere; }
+#compare-dialog .dialog-actions { flex-wrap: wrap; }
+@media (max-width: 800px) {
+  #compare-dialog .detail-controls { grid-template-columns: minmax(0, 1fr); }
+}

@@ -21,6 +21,11 @@ def compare(page):
     page.locator("#compared").check()
     expect(page.locator("#compare-confirm")).to_be_disabled()
     page.locator("#authorized-reviewer").check()
+    playwright.expect(page.locator("#compare-confirm")).to_be_disabled()
+    checks = page.locator("#risk-checks input")
+    assert checks.count() == 4
+    for box in checks.all():
+        box.check()
     page.locator("#compare-confirm").click()
     expect(page.locator("#compare-dialog")).to_be_hidden()
 
@@ -459,3 +464,192 @@ def test_occupation_decision_and_clipboard_policy(clipboard):
             browser.close()
             server.shutdown()
             thread.join(timeout=5)
+
+
+@pytest.mark.parametrize("width", [390, 1366])
+def test_hospital_final_comparison_and_protected_download(width):
+    with playwright.sync_playwright() as runtime, ReviewServer(
+            0, Scrubber(), "eng", providers={"OpenAI": ("dummy", "test")},
+            allowed_chat=["ChatGPT"], hospital_mode=True) as server:
+        executable = shutil.which("chromium") or runtime.chromium.executable_path
+        if not Path(executable).is_file():
+            pytest.skip("Install Chromium to exercise hospital mode.")
+        browser = runtime.chromium.launch(executable_path=executable)
+        worker = threading.Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            page = browser.new_page(viewport={"width": width, "height": 844})
+            page.set_default_timeout(8000)
+            loc, expect = page.locator, playwright.expect
+            base = f"http://127.0.0.1:{server.server_port}"
+            page.goto(base)
+            expect(loc("#hospital-banner")).to_contain_text("download location")
+            assert page.request.get(base + "/api/ai/options").json() == {"providers": {}, "clipboard": False}
+            for path in ("passages", "check", "validate", "send"):
+                assert page.request.post(base + "/api/ai/" + path, data={},
+                                         headers={"X-Wardnote-Request": "review"}).status == 403
+            for skill in ("extract", "pharma"):
+                assert page.request.get(base + f"/wardnote-{skill}.zip").status == 403
+
+            place = "the hamlet beyond the northern ferry stop"
+            timeline = "No hypoglycaemia. Review in 48 hours."
+            raw = ("📋 UHID: SYN-071\nThe patient, aged 94, is a retired lighthouse keeper. "
+                   f"She lives in {place}. Continue metformin 500 mg twice daily. " + timeline)
+            loc(".import-open").first.click()
+            loc("#paste-tab").click()
+            loc("#pasted").fill(raw)
+            loc("#extract-paste").click()
+            expect(loc("#record-status")).to_have_text("Blocked")
+            loc("#resolve-open").click()
+            for choice in loc("#resolve-items select").all():
+                choice.select_option("mask")
+            loc("#resolve-apply").click()
+            expect(loc("#record-status")).to_have_text("Unreviewed")
+            # A change for another purpose must also revoke this approval.
+            loc("#pharma-mode").click()
+            compare(page)
+            expect(loc("#evidence-open")).to_be_visible()
+            loc("#training-mode").click()
+            loc("#approve").click()
+            expect(loc("#risk-cues")).to_contain_text("hamlet")
+            expect(loc("#compare-output")).not_to_contain_text("lighthouse keeper")
+            expect(loc("#compare-output")).to_contain_text(place)
+            assert loc("#compare-dialog").evaluate("d => d.scrollWidth <= d.clientWidth")
+            for box in loc("#compare-dialog input").all():
+                box.check()
+            expect(loc("#compare-confirm")).to_be_enabled()
+            loc("#compare-output").evaluate("""(node, phrase) => {
+                const range = document.createRange();
+                const index = node.textContent.indexOf(phrase);
+                range.setStart(node.firstChild, index);
+                range.setEnd(node.firstChild, index + phrase.length);
+                window.getSelection().removeAllRanges();
+                window.getSelection().addRange(range);
+            }""", place)
+            expect(loc("#detail-text")).to_have_value(place)
+            expect(loc("#compare-confirm")).to_be_disabled()
+            loc("#detail-action").select_option("area")
+            loc("#detail-apply").click()
+            expect(loc("#compare-output")).to_contain_text("in a local area.")
+            expect(loc("#compare-source")).to_have_text(raw)
+            expect(loc("#compare-dialog input:checked")).to_have_count(0)
+            expect(loc("#compare-confirm")).to_be_disabled()
+            expect(loc("#export")).to_be_disabled()
+            loc("#detail-undo").click()
+            expect(loc("#compare-output")).to_contain_text(place)
+            loc("#detail-text").fill(place)
+            loc("#detail-apply").click()
+            expect(loc("#compare-output")).to_contain_text("<PRIVATE>")
+            loc("#compare-dialog .dismiss").last.click()
+            expect(loc("#compare-source")).to_be_empty()
+            expect(loc("#detail-text")).to_have_value("")
+            expect(loc("#note")).not_to_contain_text(place)
+            loc("#pharma-mode").click()
+            expect(loc("#evidence-open")).to_be_hidden()
+            expect(loc("#record-status")).to_have_text("Unreviewed")
+            loc("#training-mode").click()
+            compare(page)
+            expect(loc("#ai-open")).to_be_hidden()
+            expect(loc("#copy")).to_be_hidden()
+            page.evaluate("navigator.clipboard.writeText = async s => { window.copied = s; }")
+            page.evaluate("document.querySelector('#copy').onclick()")
+            assert not page.evaluate("window.copied")
+            assert not page.evaluate("document.dispatchEvent(new Event('copy', {cancelable:true}))")
+            loc("#export").click()
+            expect(loc("#download-name")).to_have_text("reviewed-medgemma.jsonl")
+            expect(loc("#download-confirm")).to_be_disabled()
+            loc("#download-safe").check()
+            loc("#download-dialog .dismiss").last.click()
+            loc("#export").click()
+            expect(loc("#download-confirm")).to_be_disabled()
+            loc("#download-safe").check()
+            with page.expect_download() as event:
+                loc("#download-confirm").click()
+            note = json.loads(event.value.path().read_bytes())["conversations"][1]["content"]
+            assert all(value not in note for value in ("SYN-071", "94", "keeper", "ferry", "hamlet"))
+            assert "<PRIVATE>" in note and "500 mg twice daily" in note and timeline in note
+            loc("#audit-nav").click()
+            loc("#audit .audit-header button").click()
+            expect(loc("#download-confirm")).to_be_disabled()
+            loc("#download-safe").check()
+            with page.expect_download() as audit:
+                loc("#download-confirm").click()
+            report = json.loads(audit.value.path().read_bytes())
+            assert report["hospital_mode"] and report["approvals"][0]["final_edits"] == ["redact"]
+            assert report["approvals"][0]["risk_checks_completed_for"] == ["notes"]
+            assert "ferry" not in str(report) and "SYN-071" not in str(report)
+            loc("#review-nav").click()
+            loc("#mobile-clear:visible, #clear:visible").first.click()
+            expect(loc("#clear-dialog")).to_contain_text("saved audit reports")
+            loc("#confirm-clear").click()
+            assert "ferry" not in loc("body").text_content()
+            assert event.value.path().exists()
+        finally:
+            browser.close()
+            server.shutdown()
+            worker.join(timeout=5)
+
+
+def test_ten_local_review_languages_and_image_ocr(monkeypatch):
+    from src import ui
+    from src.languages import LANGUAGES
+
+    selected = []
+    extract = ui.extract
+
+    def image_import(payload, suffix, scrubber, language, **options):
+        if suffix == ".png":
+            selected.append(language)
+            return extract(b"The patient lives in the hamlet near the ferry. No rash. Review in 48 hours.",
+                           ".txt", scrubber, language, **options)
+        return extract(payload, suffix, scrubber, language, **options)
+
+    monkeypatch.setattr(ui, "extract", image_import)
+    with playwright.sync_playwright() as runtime, ReviewServer(
+            0, Scrubber(), "eng+hin", hospital_mode=True) as server:
+        executable = shutil.which("chromium") or runtime.chromium.executable_path
+        if not Path(executable).is_file():
+            pytest.skip("Install Chromium to exercise the language selector.")
+        browser = runtime.chromium.launch(executable_path=executable)
+        worker = threading.Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            page = browser.new_page(viewport={"width": 390, "height": 844})
+            page.set_default_timeout(8000)
+            base = f"http://127.0.0.1:{server.server_port}"
+            loc, expect = page.locator, playwright.expect
+            page.goto(base)
+            expect(loc("#review-language option")).to_have_count(10)
+            expect(loc("#ocr-language option")).to_have_count(11)
+            loc(".import-open").first.click()
+            loc("#ocr-language").select_option("ur")
+            loc("#files").set_input_files(dict(name="sample.png", mimeType="image/png", buffer=b"mock"))
+            expect(loc("#note")).to_contain_text("the hamlet near the ferry")
+            assert selected == ["urd"]
+            assert page.request.post(base + "/api/extract/png", data=b"mock",
+                                     headers={"X-Wardnote-Request": "review", "X-Wardnote-OCR": "other"}).status == 422
+            assert selected == ["urd"]
+            for code, pack in LANGUAGES.items():
+                loc("#review-language").select_option(code)
+                expect(loc("#hospital-title-policy")).to_have_text(pack["hospital"])
+                loc("#approve").click()
+                expect(loc("#risk-checks")).to_have_attribute("dir", pack["dir"])
+                expect(loc(".risk-review h3")).to_have_text(pack["title"])
+                expect(loc("#risk-checks label")).to_have_text(list(pack["checks"].values()))
+                expect(loc("#compare-confirm")).to_be_disabled()
+                expect(loc("#compare-source")).to_contain_text("No rash.")
+                assert loc("#compare-dialog").evaluate("d => d.scrollWidth <= d.clientWidth"), code
+                if code == "ar":
+                    loc("#detail-text").fill("the hamlet near the ferry")
+                    loc("#detail-action").select_option("area")
+                    loc("#detail-apply").click()
+                    expect(loc("#compare-output")).to_contain_text(pack["replacements"]["area"])
+                loc("#compare-dialog .dismiss").last.click()
+            loc("#review-language").select_option("en")
+            expect(loc("#note")).to_contain_text(LANGUAGES["ar"]["replacements"]["area"])
+            compare(page)
+            expect(loc("#export")).to_be_enabled()
+        finally:
+            browser.close()
+            server.shutdown()
+            worker.join(timeout=5)

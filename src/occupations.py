@@ -3,11 +3,12 @@ import re
 
 
 LABEL = (r"(?:occupation(?:[ /]+profession)?|profession|job(?: title)?|employment(?: status)?|"
-         r"vocation|पेशा|व्यवसाय|पेशे|தொழில்|profesión|profissão|beruf|職業|职业|المهنة)")
+         r"vocation|पेशा|व्यवसाय|पेशे|தொழில்|profesión|ocupación|profissão|ocupação|beruf|職業|职业|المهنة|পেশা|pekerjaan|پیشہ)")
+AGE_LABEL = r"(?:aged?|उम्र|आयु|年龄|年齡|edad|العمر|âge|বয়স|বয়স|idade|usia|umur|عمر)"
 # A title can appear before or after an age, or on a different line. Keep
 # these detectors independent so masking one cannot hide the other.
 AGE = re.compile(
-    r"\b(?:(?:aged?|उम्र|आयु)[ \t]*[:=-]?[ \t]*(\d{1,3})\b(?:[ \t]+(?:years?|yrs?)\b)?"
+    r"\b(?:" + AGE_LABEL + r"[ \t]*[:：=-]?[ \t]*(\d{1,3})(?=\b|岁|歲)(?:[ \t]+(?:years?|yrs?)\b|岁|歲)?"
     r"|(\d{1,3})[ \t\-‐‑–]*(?:y(?:ea)?rs?[ \t\-‐‑–]*old\b|y/?o\b|yrs?\b|वर्ष(?:ीय)?)"
     r"|(\d{1,3})/?[mf]\b(?=[ \t,;/]))", re.I)
 AGE_MASK = re.compile(r"(?:<AGE>|\|{5})[ \t\-‐‑–]*(?:y(?:ea)?rs?[ \t\-‐‑–]*old\b|y/?o\b|yrs?\b)", re.I)

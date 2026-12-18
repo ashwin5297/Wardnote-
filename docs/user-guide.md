@@ -4,7 +4,7 @@
 
 Run the commands in this guide from the project root, the folder containing `app.py`. Use Python 3.10 or newer. The examples assume an active virtual environment. If you followed the [quick start](../README.md#quick-start) without activating one, replace `python` with `.venv/bin/python` on macOS or Linux, or `.\.venv\Scripts\python.exe` on Windows.
 
-**Upgrading to 0.9.1** — Prepare a new folder from the originals and review each record again. Wardnote rejects batches from 0.9.0 and earlier. Review previous downloads, shared prompts and training datasets separately. [What changed](release-0.9.1.md)
+**Upgrading to 0.10.0** — Prepare a new folder from the originals and review each record again. Wardnote rejects batches from 0.9.1 and earlier. Review previous downloads, shared prompts and training datasets separately. [What changed](release-0.10.md)
 
 ## Open the Wardnote review interface
 
@@ -28,7 +28,7 @@ Open **http://127.0.0.1:8765** in your browser. To choose a different local port
 - Switch between **De-identified** and **Source text** to inspect the extracted narrative and highlighted spans. Choose **Fields** to see a table of detected entity types and source values. Both source views display original identifiers. **Audit report** lists masked low-confidence findings for the session.
 - Records start **Unreviewed** even if the detector finds nothing. Choose the authorized task, then **Compare & approve**. Read the entire private source and proposed output. Check unlabelled names, ages, jobs, locations and rare combinations in every language. Check units, doses and denials. With OCR, compare against the original document too.
 - Use **Redact text** for anything missed. Select a phrase in **Source text**, or type it in the dialog. Inspect all matches, then choose **Apply to record**. Applying or undoing a mask clears all approvals and selected evidence and reruns checks.
-- Confirm that you are authorized for the selected task, confirm the comparison and choose **Approve record** only when satisfied. For extraction, also review and approve the evidence. The built-in Copy and export actions require the same task approval. Research Copy includes only the approved research row. These are reviewer attestations. The hospital must control access to the laptop and verify reviewer identity, authorization and training.
+- Complete the [four checks for identifying details](#review-combinations-of-details). Confirm that you are authorized for the selected task, confirm the comparison and choose **Approve record** only when satisfied. For extraction, also review and approve the evidence. Where available, Copy and export require the same task approval. Research Copy includes only the approved research row. These are reviewer attestations. The hospital must control access to the laptop and verify reviewer identity, authorization and training.
 - Clear the session to discard the active review and close the server with Ctrl+C. [Protect copies outside the tab](#protect-local-copies).
 
 The interface uses tag redaction. You can launch it with `--spacy-model en_core_web_sm`, `--blocklist PATH`, or `--ocr-language eng+hin` after installing the corresponding local models or language packs. Images require Tesseract. Use the batch command for keyed aliases, shifted dates and PDF blackout. Browser import accepts up to 12 MiB per file, 250 records and one million extracted text characters per file.
@@ -58,6 +58,50 @@ Wardnote masks the age and occupation in the proposed text. Open **Resolve findi
 An **Occupation** finding requires masking. When a phrase near an age could also be clinical, **Potentially identifying description** permits an exception for just that occurrence. Only keep confirmed clinical text. If the rules would erase an essential clinical fact, leave the note out and obtain a local review.
 
 The rules cover selected occupation labels, including `Occupation`, `Profession`, `Job title`, `पेशा` and `व्यवसाय`, and English cues such as “works as” and “retired”. They can miss local idioms, unusual phrasing, OCR errors or an indirect description of someone's work. Review employers, locations, family ties and rare histories separately. Add local terms to a private blocklist and [test your own invented cases](#test-local-templates).
+
+## Choose a language
+
+Use **Final review language** on the review desk. It changes the four risk prompts, choice of broader phrases, approval statements and hospital safety confirmations. Other controls, errors, extraction categories and training prompts are primarily in English. The app does not send text out for translation. Previously applied changes keep their original wording when you switch languages. Choose a replacement that fits the note, or mask the detail. Arabic and Urdu prompts use right-to-left text. Install appropriate system fonts if characters appear as empty squares.
+
+The list follows the [2026 Ethnologue figures for total first- and second-language speakers](https://en.wikipedia.org/wiki/List_of_languages_by_total_number_of_speakers#Ethnologue_(2026)). Rankings differ by year and how languages are grouped. These are ten review options, not a limit on the scripts you can import.
+
+| Review language | Terminal code | Tesseract pack | Example chart label |
+| --- | --- | --- | --- |
+| English | `en` | `eng` | MRN |
+| Mandarin Chinese, Simplified | `zh` | `chi_sim` | 病历号 |
+| Hindi | `hi` | `hin` | रोगी आईडी |
+| Spanish | `es` | `spa` | Número de historia clínica |
+| Modern Standard Arabic | `ar` | `ara` | رقم الملف الطبي |
+| French | `fr` | `fra` | Numéro de dossier |
+| Bengali | `bn` | `ben` | রোগীর নম্বর |
+| Portuguese | `pt` | `por` | Número do prontuário |
+| Indonesian | `id` | `ind` | Nomor rekam medis |
+| Urdu | `ur` | `urd` | مریض نمبر |
+
+Label rules run together on every note so mixed-language records can be checked. The [ten synthetic forms](../examples/synthetic-languages.jsonl) cover selected patient names, chart identifiers, addresses, phones, dates of birth, ages and jobs alongside dose, negation and follow-up text. Each case includes a location description for a human to edit. Free narrative, dialects, transliteration, unlabelled names and local identifiers need separate validation. Optional spaCy detection and automatic evidence suggestions target English.
+
+**For images**, choose **Import documents → Upload files → Image OCR**. Install [Tesseract language data](https://tesseract-ocr.github.io/tessdoc/Data-Files.html) locally before disconnecting. Check `tesseract --list-langs`. For a mixed-language scan, start the server with a combination such as `python app.py ui --hospital-mode --ocr-language hin+eng` and choose **Server default**. A menu choice overrides this setting for images. For terminal review, use for example `python app.py review-direct note.txt approved.jsonl --review-language hi --ocr-language hin+eng`, replacing `note.txt` with an image when needed. Use the same OCR settings for staging and review.
+
+**Check the original image.** OCR may detach a field from its label, reverse characters, corrupt a chart number or change a unit. Wardnote stops some damaged ID fields. It cannot establish that a plausible number or a translated phrase is correct. Compare every digit, unit, denial and interval with the original scan. Correct the text locally and reimport, or skip the record. Have a fluent reviewer validate prompts and synthetic versions of the actual hospital forms before use.
+
+## Review combinations of details
+
+Under **Compare & approve → Could this still identify someone?**, consider what a neighbour, coworker or relative could recognize across the entire record. Check each group even if Wardnote displays no hints.
+
+| Check | What to look for |
+| --- | --- |
+| Age and dates | Exact age, birth date, anniversary or an identifiable sequence of calendar dates. Preserve clinically necessary intervals. |
+| Small places | A hamlet, landmark, ward, route or description of a single house. Click a suggested word to locate it, then select the complete identifying phrase. |
+| Rare jobs or diagnoses | An unusual role, procedure or combination of diagnoses that narrows the group. |
+| Distinctive events | A rescue, public accident, award or unusual journey. Link clues across sentences and check related visits separately. |
+
+Try the first [invented discharge summary](../examples/synthetic-hospital.jsonl). After masking age and occupation, select **the hamlet beyond the northern ferry stop** in **Proposed output**, or type the exact phrase. Choose **Generalize · a local area** and **Apply change**. The proposed sentence becomes “She lives in a local area.” Check that metformin 500 mg twice daily, “No hypoglycaemia” and the 48-hour follow-up survive.
+
+![Synthetic comparison showing a selected location description and a broader replacement](wardnote-comparison.png)
+
+Use **Next match** for repeated phrases. Each change applies to one occurrence. **Redact** replaces it with `<PRIVATE>`. Generalizations come from a fixed list. Choose one only if it remains true. Skip records where removing a clue would change essential clinical meaning.
+
+Editing or undoing reruns the checks, resets the comparison and clears **all** task approvals and selected evidence for the record. Read the new text alongside the unchanged source. Confirm all four groups and the comparison again. For an already approved task, use **Undo approval** to reopen comparison. If changing earlier masks would invalidate final edits, undo the final edits first. Changes do not rewrite originals, staged candidates, PDFs, earlier exports or messages.
 
 ## Choose what to extract
 
@@ -129,7 +173,7 @@ python app.py prepare examples/synthetic.jsonl demo-review
 python app.py review demo-review demo-reviewed.jsonl --source examples/synthetic.jsonl
 ```
 
-Use a private terminal with logging off. Review displays the original extracted text alongside the proposed version. Read both and type `COMPARED` to confirm your authorization and the comparison, then `APPROVE` to include the record. Press Enter at either step to skip it. The two synthetic visits should produce two candidates. Choose fresh output paths on reruns. Each line of the reviewed file contains one conversation.
+Use a private terminal with logging off. Review displays the original extracted text alongside the proposed version. In either terminal workflow, type `EDIT` to select an exact phrase on one line. Choose the occurrence if prompted, then enter `redact` or one of the displayed generalization keys. Use `UNDO` to reverse the last change. For multi-line phrases, use the browser. After every change, compare both texts again. Type `COMPARED` to confirm authorization, all four checks and the comparison of this version, then `APPROVE` to include the record. Press Enter at either step to skip it. The two synthetic visits should produce two candidates. Choose fresh output paths on reruns. Each line of the reviewed file contains one conversation.
 
 ```json
 {"conversations":[{"role":"user","content":"Write an example clinical note in discharge-summary style."},{"role":"assistant","content":"...reviewed note..."}]}
@@ -241,9 +285,15 @@ Recreate your hospital's templates **with invented data only**. Start with [elev
 
 ```sh
 python check_forms.py --site-cases examples/synthetic-site.jsonl
+python check_forms.py --site-cases examples/synthetic-hospital.jsonl
+python check_forms.py --site-cases examples/synthetic-languages.jsonl
 ```
 
 For your own local JSONL, replace the path, optionally adding `--blocklist PATH` and `--spacy-model MODEL` to match your launch settings. Each line needs `text`, a nonempty `must_mask` list of private strings, a nonempty `must_keep` list of clinical strings and `expected` set to `blocked` for unresolved findings or `unreviewed` for a record awaiting comparison. All test strings must appear in the original text. The command checks the proposed text again after masking age alone when other questions remain and after masking all flagged occurrences. It reports failing line numbers without printing notes. A passing example covers only that template and those values. Keep site fixtures private.
+
+The [15 hospital-style examples](../examples/synthetic-hospital.jsonl) add OCR substitutions, Hindi, Marathi, Tamil and English text, repeated values, rare histories and clues across sentences. Build cases from each local template with fictional values and have fluent clinicians verify the expectations.
+
+Two optional fields simulate reviewer actions in the test runner only. `confirm_clinical` lists exact, uniquely flagged clinical values, such as a dose that matches a chart number. Other flagged values are masked. `review_edits` lists exact, unique phrases and replacement keys, such as `{"text":"the hamlet beyond the northern ferry stop","action":"area"}`. Include each phrase in `must_mask`. The runner checks all other required removals before these edits, checks the clinical text after decisions and each edit, and verifies every removal in the final candidate. An example that needs a simulated edit demonstrates a limitation of automatic detection.
 
 ## Permanent PDF blackout
 
@@ -265,6 +315,18 @@ Preparation creates a new private staging directory. Review writes a separate fi
 | Your review output | Only records or evidence you explicitly approve for the selected task. Original filenames, UHIDs and audit metadata are excluded from the export schema. |
 
 The filter checks both source and cleaned text after trimming. It skips fewer than 50 characters or more than 30% garbage symbols. Exactly 50 characters and exactly 30% pass. Unicode letters, digits and combining marks are supported. The audit records skip counts. Outputs and keys belong in an encrypted private directory with OS-level access controls, outside synced folders and version control.
+
+## Hospital mode
+
+```sh
+python app.py ui --hospital-mode
+```
+
+Check the **Hospital mode** banner before opening a record. External AI endpoints, chat transfers, skill downloads and built-in copying are disabled for the session. The server refuses `--allow-ai` and `--enable-ai-api` in this mode. Local evidence review still works. An explicitly configured FHIR connection is separate. Leave `--fhir-base` unset for offline work.
+
+Before any browser export or audit download, check the filename and confirm approved encrypted storage outside cloud sync. The browser chooses its download directory or shows a save prompt. Wardnote cannot see the directory, encrypt the file or verify its destination. `--private-dir` controls temporary imports only. Cancel the download if you cannot verify storage.
+
+Clearing removes the active queue, changes, approvals and unsaved audit from this tab. Originals, downloads, saved reports, existing clipboard history, staging files, backups and prior provider copies remain. Hospital mode does not restrict screenshots, other applications or someone who can restart the server. Use hospital-managed access controls.
 
 ## Protect local copies
 
@@ -293,6 +355,8 @@ python -m pip check
 python check_offline.py
 python check_forms.py
 python check_forms.py --site-cases examples/synthetic-site.jsonl
+python check_forms.py --site-cases examples/synthetic-hospital.jsonl
+python check_forms.py --site-cases examples/synthetic-languages.jsonl
 python -m pytest -q -ra
 ```
 

@@ -33,7 +33,7 @@ def main():
     from src.scrubber import DEFAULT_BLOCKLIST, Scrubber, load_blocklist
     from src.ui import ASSETS, inspect_record, revised_record
 
-    require(all(name in ASSETS for name in ("/index.html", "/workspace.js", "/style.css",
+    require(all(name in ASSETS for name in ("/index.html", "/workspace.js", "/style.css", "/comparison.js",
                                            "/evidence.js", "/redactions.js", "/fonts/dm-sans-400.ttf"))
             and DEFAULT_BLOCKLIST.is_file(), "Local review interface and site terms are available")
     scrubber = Scrubber(load_blocklist(DEFAULT_BLOCKLIST))
@@ -68,6 +68,14 @@ def main():
     partial = inspect_record(private, scrubber, decisions=age)
     require(age and partial["blocked"] and "keeper" not in partial["clean"] and drug in partial["clean"],
             "Masking an age leaves the occupation masked and still awaiting review")
+    decisions = {q["id"]: "mask" for q in review["questions"]}
+    masked = inspect_record(private, scrubber, decisions=decisions)
+    phrase = "her village"
+    edit = dict(start=masked["clean"].index(phrase), text=phrase, action="area")
+    changed = revised_record({**private, "manual_terms": [], "decisions": decisions, "edits": [edit]}, scrubber)
+    require(changed["candidate"] and changed["status"] == "unreviewed" and "village" not in changed["clean"]
+            and "a local area" in changed["clean"] and drug in changed["clean"],
+            "Local final review generalizes the place and preserves the dose")
     with TemporaryDirectory(prefix="wardnote-check-") as folder:
         work = Path(folder)
         report = work / "synthetic.pdf"

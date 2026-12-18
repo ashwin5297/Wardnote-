@@ -5,10 +5,10 @@ import hmac
 import json
 
 from .json_input import read_json
-from . import ai
+from . import ai, final_review
 from .scrubber import InputProblem, scrub_record
 
-VERSION = 5
+VERSION = 6
 
 
 def unreviewed(note):
@@ -44,6 +44,10 @@ def review_token(secret, data, *, comparing=False):
     stamp = data.get("inspection")
     token = _signed(secret, "approval", stamp, task, note, known, ranges)
     if comparing:
+        checks = data.get("risk_checks")
+        if (not isinstance(checks, dict) or set(checks) != set(final_review.CHECKS)
+                or any(value is not True for value in checks.values())):
+            raise InputProblem("Check each re-identification risk for this version before approving.")
         if data.get("authorized") is not True:
             raise InputProblem("Confirm authorization to review this record for the selected task.")
         if data.get("compared") is not True or not _matches(

@@ -357,6 +357,11 @@ def test_browser_patient_lookup_and_hl7_import():
                 page.locator("#approve").click()
                 page.locator("#compared").check()
                 page.locator("#authorized-reviewer").check()
+                playwright.expect(page.locator("#compare-confirm")).to_be_disabled()
+                checks = page.locator("#risk-checks input")
+                assert checks.count() == 4
+                for box in checks.all():
+                    box.check()
                 page.locator("#compare-confirm").click()
                 page.locator("#ai-open").click()
                 page.locator("#ai-passages label").filter(has_text="fluids").click()

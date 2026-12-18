@@ -65,6 +65,7 @@ function color(kind) {
     ? "c-" + kind.toLowerCase()
     : "c-other";
 }
+let sessionPolicy = null;
 let entries = [],
   clipboardEnabled = false,
   task = "notes",
@@ -213,6 +214,7 @@ function renderReader(doc) {
   $("record-meta").textContent = [
     doc.type,
     doc.sample ? "Synthetic example" : "Imported record",
+    r.edits.length ? r.edits.length + (r.edits.length === 1 ? " final edit" : " final edits") : "",
     doc.manualTerms.length
       ? doc.manualTerms.length +
         (doc.manualTerms.length === 1 ? " manual mask" : " manual masks")
@@ -254,6 +256,9 @@ function renderReader(doc) {
         ? buildTable(["Detected field", "Source value"], fields)
         : el("p", "support", "No fields detected."),
     );
+  } else if (view === "clean" && r.edits.length) {
+    // Final edits target the proposed text. Source highlights always refer to the original.
+    addText(fragments, r.clean);
   } else {
     r.parts.forEach(([before, value, kind]) => {
       addText(fragments, before);
@@ -336,7 +341,7 @@ function renderReader(doc) {
   $("ai-open").title = doc.approved
     ? "Choose individual passages for an approved destination"
     : "Approve this record to enable AI extraction";
-  $("approve").disabled = !r.candidate;
+  $("approve").disabled = !sessionPolicy || !r.candidate;
   $("evidence-open").hidden = task === "notes" || !doc.approved;
   $("evidence-open").textContent = ready(doc) ? "Edit evidence" : "Review evidence";
   $("approve").className = $("evidence-open").hidden ? "primary" : "secondary";
@@ -398,7 +403,33 @@ function render() {
   $("export").disabled = !approved;
   if (onAudit) renderAudit();
 }
+const downloadDialog = $("download-dialog");
+let pendingDownload = null;
 function saveFile(name, contents, type) {
+  if (!sessionPolicy) return notify("Session settings unavailable. Reload the app before downloading.");
+  if (!sessionPolicy.hospital_mode) return downloadFile(name, contents, type);
+  pendingDownload = {name, contents, type};
+  $("download-name").textContent = name;
+  $("download-safe").checked = false;
+  $("download-confirm").disabled = true;
+  downloadDialog.showModal();
+}
+downloadDialog.addEventListener("close", () => {
+  pendingDownload = null;
+  $("download-name").textContent = "";
+  $("download-safe").checked = false;
+  $("download-confirm").disabled = true;
+});
+$("download-safe").onchange = () => {
+  $("download-confirm").disabled = !$("download-safe").checked;
+};
+$("download-confirm").onclick = () => {
+  if (!pendingDownload || !downloadDialog.open || !$("download-safe").checked) return;
+  const {name, contents, type} = pendingDownload;
+  downloadDialog.close();
+  downloadFile(name, contents, type);
+};
+function downloadFile(name, contents, type) {
   const url = URL.createObjectURL(new Blob([contents], { type }));
   const link = el("a");
   link.href = url;
@@ -509,10 +540,13 @@ function renderAudit() {
       JSON.stringify(
         {
           entity_counts: counts,
+          hospital_mode: sessionPolicy?.hospital_mode === true,
           task,
           approvals: entries.map((doc, i) => ({
             row: i + 1,
             blocked: doc.row.blocked,
+            final_edits: doc.row.edits.map((edit) => edit.action),
+            risk_checks_completed_for: Object.keys(doc.approvals),
             decisions: doc.row.questions.map((q) => q.decision),
             reviewed_for: Object.keys(doc.approvals),
             ready_for: Object.keys(doc.approvals).filter((key) => doc.approvals[key].row),
@@ -555,7 +589,7 @@ async function importFiles(files) {
   busy = true;
   const dlg = $("import-dialog");
   if (!dlg.open) dlg.showModal();
-  const controls = [...dlg.querySelectorAll("button,textarea")];
+  const controls = [...dlg.querySelectorAll("button,textarea,select")];
   controls.forEach((b) => (b.disabled = true));
   let first = -1,
     added = 0;
@@ -572,7 +606,7 @@ async function importFiles(files) {
           throw Error("Choose a nonempty file up to 12 MiB.");
         const res = await fetch("/api/extract/" + ext, {
           method: "POST",
-          headers: { "X-Wardnote-Request": "review" },
+          headers: { "X-Wardnote-Request": "review", "X-Wardnote-OCR": $("ocr-language").value },
           body: file,
         });
         const data = await res.json();
@@ -650,70 +684,6 @@ $("copy").onclick = async () => {
     notify("Approved text copied. Clipboard history can persist after clearing the session.");
   } catch {
     notify("Clipboard unavailable. Use the approved export.");
-  }
-};
-const comparison = $("compare-dialog");
-const reviewer = $("authorized-reviewer");
-const comparisonConfirmed = () => reviewer.checked && $("compared").checked;
-let comparing = null;
-comparison.addEventListener("close", () => {
-  comparing = null;
-  $("compare-source").textContent = "";
-  $("compare-output").textContent = "";
-  reviewer.checked = false;
-  $("compared").checked = false;
-  $("compare-confirm").disabled = true;
-});
-reviewer.onchange = $("compared").onchange = () => {
-  $("compare-confirm").disabled = !comparisonConfirmed();
-};
-$("approve").onclick = () => {
-  const doc = current();
-  if (!doc?.row.candidate) return;
-  if (doc.approved) {
-    delete doc.approvals[task];
-    render();
-    return;
-  }
-  comparing = {doc, row: doc.row, task};
-  $("compare-task").textContent = taskNames[task] + " · Unreviewed";
-  $("compare-source").textContent = doc.row.parts.map(([a, b]) => a + b).join("") + doc.row.tail;
-  $("compare-output").textContent = doc.row.clean;
-  $("compare-error").textContent = "";
-  reviewer.checked = false;
-  $("compared").checked = false;
-  $("compare-confirm").disabled = true;
-  comparison.showModal();
-  comparison.scrollTop = 0;
-  $("compare-source").scrollTop = 0;
-  $("compare-output").scrollTop = 0;
-};
-$("compare-confirm").onclick = async () => {
-  const request = comparing;
-  const active = () => comparison.open && request && request === comparing &&
-    request.doc === current() && request.row === current().row && request.task === task;
-  if (!active() || !comparisonConfirmed()) return;
-  $("compare-confirm").disabled = true;
-  reviewer.disabled = true;
-  $("compared").disabled = true;
-  try {
-    const response = await fetch("/api/review/compare", {
-      method: "POST",
-      headers: {"Content-Type": "application/json", "X-Wardnote-Request": "review"},
-      body: JSON.stringify({...reviewReceipt(request.doc), compared: true, authorized: true, source: $("compare-source").textContent}),
-    });
-    const result = await response.json();
-    if (!response.ok || !result.approval) throw Error(result.error || "Review failed.");
-    if (!active()) return;
-    request.doc.approvals[task] = result;
-    comparison.close();
-    render();
-  } catch (error) {
-    if (active()) $("compare-error").textContent = error.message;
-  } finally {
-    reviewer.disabled = false;
-    $("compared").disabled = false;
-    if (active()) $("compare-confirm").disabled = !comparisonConfirmed();
   }
 };
 $("export").onclick = () => {

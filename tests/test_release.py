@@ -6,7 +6,7 @@ import pytest
 
 import app
 import batch_scrub
-from src import ai, evidence, hims
+from src import ai, evidence, final_review, hims
 from src.export_medgemma import reviewed_output
 from src.scrubber import InputProblem, Scrubber
 from src.ui import inspect_record, revised_record
@@ -191,7 +191,8 @@ def test_shift_nonstandard_dates_consistently():
 def test_receipt_for_confirmed_value_cannot_exempt_different_text():
     from src import release
     ranges = [[0, 3]]
-    data = dict(source="500 mg", note="500 mg", task="notes", compared=True, authorized=True, known=[], ranges=ranges,
+    data = dict(risk_checks=dict.fromkeys(final_review.CHECKS, True),
+                source="500 mg", note="500 mg", task="notes", compared=True, authorized=True, known=[], ranges=ranges,
                 inspection=release.inspection(b"private", "500 mg", "500 mg", [], ranges))
     proof = release.review_token(b"private", data, comparing=True)
     for changed in [{"note": "500 mg", "ranges": [[0, 6]]}, {"note": "Bob etc", "ranges": ranges}]:

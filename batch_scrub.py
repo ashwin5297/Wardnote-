@@ -10,7 +10,8 @@ from src import hims, hl7, release
 from src.json_input import read_json
 from src.audit import Audit
 from src.export_medgemma import quality_issue, write_row
-from src.scrubber import DEFAULT_BLOCKLIST, InputProblem, Scrubber, load_blocklist, local_analyzer, matching_terms
+from src.scrubber import (DEFAULT_BLOCKLIST, InputProblem, Scrubber, check_ocr_charts,
+                          load_blocklist, local_analyzer, matching_terms)
 
 EXTENSIONS = {".txt", ".csv", ".jsonl", ".json", ".hl7", ".pdf", ".png", ".jpg", ".jpeg"}
 
@@ -60,9 +61,13 @@ def records(path, ocr_language):
     else:
         result = subprocess.run(["tesseract", str(path.resolve()), "stdout", "-l", ocr_language],
                                 capture_output=True, check=True, timeout=180)
+        if b"Failed loading language" in getattr(result, "stderr", b""):
+            raise InputProblem("Install all selected Tesseract language packs locally before importing.")
         if not result.stdout.strip():
             raise InputProblem("OCR returned no text. Check image quality and installed languages.")
-        yield {"text": result.stdout.decode("utf-8")}
+        text = result.stdout.decode("utf-8")
+        check_ocr_charts(text)
+        yield {"text": text}
 
 
 def prepare_record(row, scrubber, number, interactive):

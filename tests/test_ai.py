@@ -6,7 +6,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from src import ai, evidence
+from src import ai, evidence, final_review
 from src.scrubber import InputProblem, Scrubber
 from src.ui import ReviewServer, inspect_record
 
@@ -85,6 +85,11 @@ def test_provider_boundary_and_exact_body(monkeypatch, provider, profile):
         receipt = {"inspection": row["inspection"], "note": row["clean"], "ranges": row["ranges"],
                    "known": row["privacy_hints"], "task": profile}
         compare = {**receipt, "source": sentences, "compared": True, "authorized": True}
+        assert post("/api/review/compare", compare)[0] == 422
+        compare["risk_checks"] = dict.fromkeys(final_review.CHECKS, True)
+        for value in (False, "true", 1, None):
+            checks = dict(compare["risk_checks"], places=value)
+            assert post("/api/review/compare", {**compare, "risk_checks": checks})[0] == 422
         assert post("/api/review/compare", {**compare, "authorized": False})[0] == 422
         assert post("/api/review/compare", {**compare, "authorized": "true"})[0] == 422
         assert post("/api/review/compare", {**compare, "source": "changed"})[0] == 422
