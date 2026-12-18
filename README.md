@@ -77,7 +77,9 @@ What if the patient’s hospital ID and the dose of a medicine are both `500`? W
    ```
 
 4. If you spot a missed identifier, go back, use **Redact text** and repeat the comparison. Check unlabelled names, exact ages, occupations and rare stories as well as clinical facts. If unsure, leave the record unreviewed.
-5. Confirm that you checked both texts, select **Approve record**, then **Export JSONL**. The built-in Copy button requires the same approval as export. Changing the redactions clears prior approvals.
+5. Confirm your authorization for this task and that you compared both texts, select **Approve record**, then **Export JSONL**. The built-in Copy button requires the same approval as export. Changing the redactions clears prior approvals.
+
+**A job title can identify someone even when their age is hidden.** Wardnote now checks for occupations separately. Try the invented cases in [the local template tests](examples/synthetic-site.jsonl). For a flagged occupation, choose **Mask as private** or leave the record blocked. [Occupation review and limitations](docs/user-guide.md#review-age-and-occupation)
 
 ## Choose an output
 
@@ -105,6 +107,8 @@ Local file review works offline. A live FHIR lookup sends a request to your conf
 
 **External AI is off by default.** Use **Review evidence** for local extraction. If your institution authorizes a destination, [enable it at startup](docs/user-guide.md#use-chatgpt-or-claude-for-clinical-extraction). After comparison and approval, **Share excerpts** lets you select complete passages, check the exact message and confirm the recipient. Nothing starts selected. Wardnote blocks whole-note sharing through this feature.
 
+**Reduce local copies.** Launch with `python app.py ui --no-clipboard` to disable built-in copying and manual chat sharing. [Direct terminal review](docs/user-guide.md#review-without-a-staging-batch) skips unreviewed batch files.
+
 **Clearing the tab leaves other copies behind.** Protect clipboard history, downloads, terminal batches, backups and provider copies. Use private encrypted storage outside cloud sync. [Storage and cleanup](docs/user-guide.md#protect-local-copies)
 
 ## Before using real data
@@ -112,9 +116,9 @@ Local file review works offline. A live FHIR lookup sends a request to your conf
 Automated checks can miss names, local spellings and rare combinations of clinical details. Treat source files, review folders and outputs as sensitive. Validate detection in each language and hospital template, review every release and obtain authorization for its specific use. Keep patient records, credentials and private blocklists out of GitHub, including issues and screenshots.
 
 - [Indian legal and ethics notes](docs/india-governance.md) · [Regional privacy coverage](docs/regional-hims.md#regional-privacy-coverage)
-- [Test the installation and 960 synthetic form layouts](docs/user-guide.md#run-the-tests) · [Check your own synthetic templates](docs/user-guide.md#test-local-templates) · [Version 0.9 changes](docs/release-0.9.md)
+- [Test the installation and 960 synthetic form layouts](docs/user-guide.md#run-the-tests) · [Check your own synthetic templates](docs/user-guide.md#test-local-templates) · [Version 0.9.1 changes](docs/release-0.9.1.md)
 
-**Upgrading from 0.8.1 or earlier?** Prepare a fresh batch from the originals. Terminal review now requires `--source` with the original file or folder. [Try the synthetic example](docs/user-guide.md#try-it-with-the-synthetic-visits)
+**Upgrading from 0.9.0 or earlier?** Open the originals again. Older batches lack the updated occupation checks. For staged review, prepare a fresh batch and supply `--source` with the original file or folder. [Try the synthetic example](docs/user-guide.md#try-it-with-the-synthetic-visits)
 
 ## Share Wardnote or contribute
 

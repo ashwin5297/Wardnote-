@@ -55,6 +55,7 @@ const categories = {
   PAN: "PAN",
   PRIVATE: "Identifier",
   AGE: "Age in identifying context",
+  OCCUPATION: "Occupation",
   DESCRIPTOR: "Potentially identifying description",
   URL: "URL",
   ORGANIZATION: "Organization",
@@ -65,6 +66,7 @@ function color(kind) {
     : "c-other";
 }
 let entries = [],
+  clipboardEnabled = false,
   task = "notes",
   selected = 0,
   view = "clean",
@@ -224,8 +226,8 @@ function renderReader(doc) {
     $(mode + "-tab").setAttribute("aria-pressed", String(view === mode));
   }
   $("source-warning").hidden = view === "clean";
-  $("copy").hidden = view !== "clean";
-  $("copy").disabled = !ready(doc);
+  $("copy").hidden = !clipboardEnabled || view !== "clean";
+  $("copy").disabled = !clipboardEnabled || !ready(doc);
   $("copy").title = ready(doc)
     ? (task === "pharma" ? "Copy approved quotations only" : "Copy approved note")
     : "Finish review for this task before copying";
@@ -634,9 +636,14 @@ for (const mode of ["clean", "source", "fields"]) {
     renderReader(current());
   };
 }
+for (const action of ["copy", "cut"]) {
+  document.addEventListener(action, (event) => {
+    if (!clipboardEnabled) event.preventDefault();
+  });
+}
 $("copy").onclick = async () => {
   const doc = current();
-  if (!doc || view !== "clean" || !ready(doc)) return;
+  if (!clipboardEnabled || !doc || view !== "clean" || !ready(doc)) return;
   const contents = task === "pharma" ? JSON.stringify(doc.approvals[task].row, null, 2) : doc.row.clean;
   try {
     await navigator.clipboard.writeText(contents);
@@ -646,16 +653,19 @@ $("copy").onclick = async () => {
   }
 };
 const comparison = $("compare-dialog");
+const reviewer = $("authorized-reviewer");
+const comparisonConfirmed = () => reviewer.checked && $("compared").checked;
 let comparing = null;
 comparison.addEventListener("close", () => {
   comparing = null;
   $("compare-source").textContent = "";
   $("compare-output").textContent = "";
+  reviewer.checked = false;
   $("compared").checked = false;
   $("compare-confirm").disabled = true;
 });
-$("compared").onchange = () => {
-  $("compare-confirm").disabled = !$("compared").checked;
+reviewer.onchange = $("compared").onchange = () => {
+  $("compare-confirm").disabled = !comparisonConfirmed();
 };
 $("approve").onclick = () => {
   const doc = current();
@@ -670,6 +680,7 @@ $("approve").onclick = () => {
   $("compare-source").textContent = doc.row.parts.map(([a, b]) => a + b).join("") + doc.row.tail;
   $("compare-output").textContent = doc.row.clean;
   $("compare-error").textContent = "";
+  reviewer.checked = false;
   $("compared").checked = false;
   $("compare-confirm").disabled = true;
   comparison.showModal();
@@ -681,14 +692,15 @@ $("compare-confirm").onclick = async () => {
   const request = comparing;
   const active = () => comparison.open && request && request === comparing &&
     request.doc === current() && request.row === current().row && request.task === task;
-  if (!active() || !$("compared").checked) return;
+  if (!active() || !comparisonConfirmed()) return;
   $("compare-confirm").disabled = true;
+  reviewer.disabled = true;
   $("compared").disabled = true;
   try {
     const response = await fetch("/api/review/compare", {
       method: "POST",
       headers: {"Content-Type": "application/json", "X-Wardnote-Request": "review"},
-      body: JSON.stringify({...reviewReceipt(request.doc), compared: true, source: $("compare-source").textContent}),
+      body: JSON.stringify({...reviewReceipt(request.doc), compared: true, authorized: true, source: $("compare-source").textContent}),
     });
     const result = await response.json();
     if (!response.ok || !result.approval) throw Error(result.error || "Review failed.");
@@ -699,8 +711,9 @@ $("compare-confirm").onclick = async () => {
   } catch (error) {
     if (active()) $("compare-error").textContent = error.message;
   } finally {
+    reviewer.disabled = false;
     $("compared").disabled = false;
-    if (active()) $("compare-confirm").disabled = !$("compared").checked;
+    if (active()) $("compare-confirm").disabled = !comparisonConfirmed();
   }
 };
 $("export").onclick = () => {

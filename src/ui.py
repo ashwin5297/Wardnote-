@@ -91,7 +91,7 @@ def revised_record(payload, scrubber):
     source_terms = payload.get("source_terms", [])
     if not isinstance(source_terms, list) or len(source_terms) > 2000 or any(
         not isinstance(pair, list) or len(pair) != 2
-        or pair[0] not in ("PERSON", "PERSON_PART", "UHID", "PHONE", "CONTACT", "ADDRESS", "PRIVATE")
+        or pair[0] not in ("PERSON", "PERSON_PART", "UHID", "PHONE", "CONTACT", "ADDRESS", "OCCUPATION", "PRIVATE")
         or not isinstance(pair[1], str) or not 1 <= len(pair[1]) <= 1000
         for pair in source_terms
     ):
@@ -132,14 +132,17 @@ def inspect_rows(rows, scrubber):
 class ReviewServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port, scrubber, language, providers=None, fhir=None, *, allowed_chat=(), private_dir=None):
+    def __init__(self, port, scrubber, language, providers=None, fhir=None, *, allowed_chat=(), private_dir=None,
+                 clipboard=True):
         super().__init__(("127.0.0.1", port), Handler)
         self.scrubber = scrubber
         self.language = language
         self.fhir = fhir
         self.private_dir = private_dir
         self.providers = providers or {}
-        self.destinations = {name: "existing chat" for name in allowed_chat if name in ("ChatGPT", "Claude")}
+        self.clipboard = clipboard
+        self.destinations = {name: "existing chat" for name in allowed_chat
+                             if clipboard and name in ("ChatGPT", "Claude")}
         self.destinations.update({name: config[1] for name, config in self.providers.items()})
         self.preview_secret = secrets.token_bytes(32)
 
@@ -190,7 +193,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/hims/options":
             return self.emit(200, hims.catalog(self.server.fhir is not None))
         if path == "/api/ai/options":
-            return self.emit(200, {"providers": self.server.destinations})
+            return self.emit(200, {"providers": self.server.destinations, "clipboard": self.server.clipboard})
         if path == "/wardnote-extract.zip":
             return self.send_data(200, ai.skill_archive(), "application/zip")
         if path == "/wardnote-pharma.zip":
@@ -367,6 +370,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--private-dir", type=Path, help="existing private, encrypted, non-syncing folder for temporary imports")
+    parser.add_argument("--no-clipboard", action="store_true", help="disable built-in copy and manual chat sharing")
     parser.add_argument("--blocklist", type=Path, default=DEFAULT_BLOCKLIST)
     parser.add_argument("--spacy-model", help="installed local English NER model")
     parser.add_argument("--ocr-language", default="eng")
@@ -384,7 +388,7 @@ def main(argv=None):
             raise InputProblem("Choose --allow-ai OpenAI or --allow-ai Anthropic and configure its API key and model.")
         fhir = FhirClient(args.fhir_base, os.getenv("WARDNOTE_FHIR_TOKEN")) if args.fhir_base else None
         server = ReviewServer(args.port, Scrubber(places, analyzer=analyzer), args.ocr_language, providers, fhir,
-                              allowed_chat=args.allow_ai, private_dir=args.private_dir)
+                              allowed_chat=args.allow_ai, private_dir=args.private_dir, clipboard=not args.no_clipboard)
     except (OSError, ImportError, ValueError, OverflowError) as exc:
         parser.exit(2, f"Could not start the review interface. {exc}\n")
     with server:

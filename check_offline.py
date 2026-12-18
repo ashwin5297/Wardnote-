@@ -62,6 +62,12 @@ def main():
             "Local preview restricts text to selected passages and blocks a new contact")
     facts = evidence.suggest(note, "pharma")
     require(facts["reported_events"] == [denial], "Medication evidence preserves a denial")
+    private = {"text": "A 94-year-old woman is the only lighthouse keeper in her village. " + drug}
+    review = inspect_record(private, scrubber)
+    age = {q["id"]: "mask" for q in review["questions"] if q["kind"] == "AGE"}
+    partial = inspect_record(private, scrubber, decisions=age)
+    require(age and partial["blocked"] and "keeper" not in partial["clean"] and drug in partial["clean"],
+            "Masking an age leaves the occupation masked and still awaiting review")
     with TemporaryDirectory(prefix="wardnote-check-") as folder:
         work = Path(folder)
         report = work / "synthetic.pdf"

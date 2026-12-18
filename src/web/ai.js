@@ -167,7 +167,11 @@
     }
   };
   // No hosted service, including clipboard-based chat, is enabled by default.
-  fetch("/api/ai/options").then(response => response.json()).then(({providers}) => {
+  fetch("/api/ai/options").then(response => response.json()).then(({providers, clipboard}) => {
+    clipboardEnabled = clipboard === true;
+    if (!clipboardEnabled) {
+      document.querySelector(".storage-notice").prepend("Clipboard copying is disabled for this session. ");
+    }
     for (const [name, model] of Object.entries(providers)) {
       const label = Object.hasOwn(sites, name) ? name + " · existing chat" : name + " API · " + model;
       $("ai-provider").add(new Option(label, name));
@@ -194,6 +198,7 @@
       remaining_matches: 0,
     };
     if (Object.hasOwn(sites, name)) {
+      if (!clipboardEnabled) return;
       try {
         await navigator.clipboard.writeText(checked.preview);
         history.push({ ...event, action: "Copied for chat" });

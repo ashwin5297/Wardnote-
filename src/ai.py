@@ -22,7 +22,7 @@ INSTRUCTIONS = SKILL.read_text(encoding="utf-8").split("---", 2)[-1].strip()
 PHARMA_INSTRUCTIONS = PHARMA_SKILL.read_text(encoding="utf-8").split("---", 2)[-1].strip()
 FIELDS = tuple(evidence.CLINICAL)
 MAX_NOTE = 40000
-TAGS = re.compile(r"<(?:PERSON|UHID|ABHA|AADHAAR|PHONE|PAN|CONTACT|URL|DATE|ADDRESS|PIN|AGE|DESCRIPTOR|LOCATION|ORGANIZATION|PRIVATE)>")
+TAGS = re.compile(r"<(?:PERSON|UHID|ABHA|AADHAAR|PHONE|PAN|CONTACT|URL|DATE|ADDRESS|PIN|AGE|DESCRIPTOR|OCCUPATION|LOCATION|ORGANIZATION|PRIVATE)>")
 EXTRA = [
     ("Identity field", r"(?im)^\s*(?:doctor|consultant|attendant|next of kin|guardian|mother|father|spouse|village|taluka|ward|street|passport|voter id|beneficiary id|roll no|caregiver|अभिभावक|गाँव|गांव|मोबाइल)[ \t]*(?:name|number|no\.?)?[ \t]*[:=][ \t]*([^\n|;\t]+)"),
     ("Contact or ID number", r"(?<!\d)(?:\+?\d[() .-]*){9,17}\d(?!\d)"),

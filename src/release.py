@@ -8,7 +8,7 @@ from .json_input import read_json
 from . import ai
 from .scrubber import InputProblem, scrub_record
 
-VERSION = 4
+VERSION = 5
 
 
 def unreviewed(note):
@@ -44,6 +44,8 @@ def review_token(secret, data, *, comparing=False):
     stamp = data.get("inspection")
     token = _signed(secret, "approval", stamp, task, note, known, ranges)
     if comparing:
+        if data.get("authorized") is not True:
+            raise InputProblem("Confirm authorization to review this record for the selected task.")
         if data.get("compared") is not True or not _matches(
                 stamp, inspection(secret, data.get("source"), note, known, ranges)):
             raise InputProblem("Compare the current source and output before approving.")

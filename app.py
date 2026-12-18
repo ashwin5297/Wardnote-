@@ -13,7 +13,7 @@ import batch_scrub
 from src import ai, evidence, release
 from src.json_input import read_json
 from src.export_medgemma import conversation, quality_issue, reviewed_output, write_row
-from src.scrubber import DEFAULT_BLOCKLIST, InputProblem, Scrubber, load_blocklist
+from src.scrubber import DEFAULT_BLOCKLIST, InputProblem, Scrubber, load_blocklist, local_analyzer
 
 
 def visible(text):
@@ -32,21 +32,75 @@ def select_evidence(note, task):
     return selected
 
 
-def review(folder, target, task="notes", blocklist=DEFAULT_BLOCKLIST, *, source=None, ocr_language="eng"):
+def staged_records(folder, source, ocr_language, scrubber):
     manifest = release.read_manifest(folder)
-    if target.exists():
-        raise FileExistsError()
     if source is None:
         raise InputProblem("Supply the original input with --source to compare each unreviewed record.")
     blackout = any(isinstance(item, dict) and item.get("blackout") for item in manifest)
     originals = enumerate(batch_scrub.original_records(source, ocr_language, blackout), 1)
-    print("Private review shows source identifiers. Keep terminal logging off. "
-          "Use encrypted, non-syncing storage. Staging files and exports persist after review.")
+    with (folder / "candidates.jsonl").open(encoding="utf-8") as candidates:
+        for line, info in zip_longest(candidates, manifest):
+            if not line or not isinstance(info, dict):
+                raise InputProblem("Incomplete or altered batch. Import the original files again.")
+            data = read_json(line)
+            note = data.get("text") if isinstance(data, dict) else None
+            ranges = info.get("ranges")
+            if (not isinstance(note, str) or not isinstance(ranges, list) or quality_issue(note)
+                    or data != release.unreviewed(note)
+                    or release.fingerprint(note, ranges) != info.get("fingerprint")):
+                raise InputProblem("Candidate changed. Import the original files again.")
+            if ai.privacy_findings(note, [], scrubber, ranges)["findings"]:
+                raise InputProblem("Possible identifiers remain. Review locally and prepare again.")
+            number = info.get("row")
+            if type(number) is not int or not isinstance(info.get("salt"), str):
+                raise InputProblem("Invalid review manifest. Prepare a fresh batch.")
+            original = next((value for i, value in originals if i == number), None)
+            if original is None or release.source_digest(original, info["salt"]) != info.get("source_digest"):
+                raise InputProblem("Original source mismatch. Prepare a fresh batch from the correct input.")
+            yield number, original["text"], note, ranges
+
+
+def review(folder, target, task="notes", blocklist=DEFAULT_BLOCKLIST, *, source=None, ocr_language="eng"):
+    scrubber = Scrubber(load_blocklist(blocklist))
+    rows = staged_records(folder, source, ocr_language, scrubber)
+    print("Staging files and exports persist after review.")
+    export_review(rows, target, task, scrubber)
+
+
+def direct_records(files, ocr_language, scrubber):
+    """Process one original at a time without writing unreviewed candidates."""
+    number = 0
+    for path in files:
+        for row in batch_scrub.records(path, ocr_language):
+            number += 1
+            review = batch_scrub.prepare_record(row, scrubber, number, interactive=True)
+            if quality_issue(row["text"]) or quality_issue(review.clean):
+                print(f"Skipped source row {number} after the length and OCR check.")
+                continue
+            yield number, row["text"], review.clean.strip(), review.trimmed_ranges()
+    if not number:
+        raise InputProblem("No clinical records found.")
+
+
+def review_direct(source, target, task="notes", blocklist=DEFAULT_BLOCKLIST, *, ocr_language="eng", spacy_model=None):
+    places = load_blocklist(blocklist)
+    analyzer = local_analyzer(spacy_model, places) if spacy_model else None
+    scrubber = Scrubber(places, analyzer=analyzer)
+    files = batch_scrub.input_files(source)
+    rows = direct_records(files, ocr_language, scrubber)
+    print("Direct review creates no candidate files. The approved export persists.")
+    export_review(rows, target, task, scrubber)
+
+
+def export_review(rows, target, task, scrubber):
+    if target.exists():
+        raise FileExistsError()
+    print("Private review shows source identifiers. Turn off terminal logging. "
+          "Use private, encrypted storage outside cloud sync.")
     if task not in ("notes", *evidence.TASKS):
         raise InputProblem("Unsupported task.")
     if task == "pharma" and target.suffix.lower() not in (".csv", ".json"):
         raise InputProblem("Choose a .csv or .json file for pharma research.")
-    scrubber = Scrubber(load_blocklist(blocklist))
     approved = 0
     # Publish only a complete output, without replacing an existing file.
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".wardnote-") as stage:
@@ -56,50 +110,37 @@ def review(folder, target, task="notes", blocklist=DEFAULT_BLOCKLIST, *, source=
             csv_output = task == "pharma" and target.suffix.lower() == ".csv"
             if task == "pharma":
                 out.write(evidence.CSV_HEADER if csv_output else "[")
-            with (folder / "candidates.jsonl").open(encoding="utf-8") as candidates:
-                for record, (line, info) in enumerate(zip_longest(candidates, manifest), 1):
-                    if not line or not isinstance(info, dict):
-                        raise InputProblem("Incomplete or altered batch. Import the original files again.")
-                    data = read_json(line)
-                    note = data.get("text") if isinstance(data, dict) else None
-                    ranges = info.get("ranges")
-                    if (not isinstance(note, str) or not isinstance(ranges, list) or quality_issue(note)
-                            or data != release.unreviewed(note)
-                            or release.fingerprint(note, ranges) != info.get("fingerprint")):
-                        raise InputProblem("Candidate changed. Import the original files again.")
-                    if ai.privacy_findings(note, [], scrubber, ranges)["findings"]:
-                        raise InputProblem("Possible identifiers remain. Review locally and prepare again.")
-                    number = info.get("row")
-                    if type(number) is not int or not isinstance(info.get("salt"), str):
-                        raise InputProblem("Invalid review manifest. Prepare a fresh batch.")
-                    original = next((value for i, value in originals if i == number), None)
-                    if original is None or release.source_digest(original, info["salt"]) != info.get("source_digest"):
-                        raise InputProblem("Original source mismatch. Prepare a fresh batch from the correct input.")
-                    print(f"\nRow {number} · Unreviewed · Private source\n" + visible(original["text"]))
-                    print("\nProposed output\n" + visible(note))
-                    print("Check names in every script, contacts, rare age and occupation combinations, "
-                          "and the meaning of doses and denials. Skip any uncertain row.")
-                    if input("Type COMPARED after checking both texts, or Enter to skip: ") != "COMPARED":
+            for record, (number, raw, note, ranges) in enumerate(rows, 1):
+                print(f"\nRow {number} · Unreviewed · Private source\n" + visible(raw))
+                print("\nProposed output\n" + visible(note))
+                print("Check names in every script, contacts, rare age and occupation combinations, "
+                      "and the meaning of doses and denials. Skip any uncertain row.")
+                if input("Type COMPARED to confirm you are authorized and checked both texts, or Enter to skip: ") != "COMPARED":
+                    continue
+                if task == "notes":
+                    result = {"row": conversation(note)}
+                else:
+                    facts = select_evidence(note, task)
+                    try:
+                        result = reviewed_output(note, task, facts, scrubber, record=record, exempt=ranges)
+                    except InputProblem as exc:
+                        print(f"Skipped record {record}. {exc}")
                         continue
-                    if task == "notes":
-                        result = {"row": conversation(note)}
-                    else:
-                        facts = select_evidence(note, task)
-                        try:
-                            result = reviewed_output(note, task, facts, scrubber, record=record, exempt=ranges)
-                        except InputProblem as exc:
-                            print(f"Skipped record {record}. {exc}")
-                            continue
-                    purpose = "selected research quotations" if task == "pharma" else "training example"
-                    if input(f"Type APPROVE to export the {purpose}, or Enter to skip: ") != "APPROVE":
-                        continue
-                    if csv_output:
-                        out.write(result["csv"])
-                    elif task == "pharma":
-                        out.write((",\n" if approved else "") + json.dumps(result["row"], ensure_ascii=False))
-                    else:
-                        write_row(out, result["row"])
-                    approved += 1
+                purpose = "selected research quotations" if task == "pharma" else "training example"
+                if task != "notes":
+                    print("Selected evidence for this task")
+                    for key, quotes in result["facts"].items():
+                        for quote in quotes:
+                            print(f"{key} · {visible(quote)}")
+                if input(f"Type APPROVE to export the {purpose}, or Enter to skip: ") != "APPROVE":
+                    continue
+                if csv_output:
+                    out.write(result["csv"])
+                elif task == "pharma":
+                    out.write((",\n" if approved else "") + json.dumps(result["row"], ensure_ascii=False))
+                else:
+                    write_row(out, result["row"])
+                approved += 1
             if task == "pharma" and not csv_output:
                 out.write("]\n")
         os.link(pending, target)
@@ -120,16 +161,24 @@ def main():
     sub.add_parser("ui", help="launch the local browser review interface")
     p = sub.add_parser("review", help="inspect and approve candidates")
     p.add_argument("folder", type=Path)
-    p.add_argument("target", type=Path)
     p.add_argument("--source", required=True, type=Path, help="original file or folder supplied to prepare")
-    p.add_argument("--ocr-language", default="eng", help="use the same OCR language as prepare")
-    p.add_argument("--task", choices=["notes", *evidence.TASKS], default="notes",
-                   help="notes, clinical or medications for training JSONL, pharma for research CSV or JSON")
-    p.add_argument("--blocklist", type=Path, default=DEFAULT_BLOCKLIST)
+    direct = sub.add_parser("review-direct", help="review originals in memory without creating a staging batch")
+    direct.add_argument("source", type=Path, help="original file or flat folder")
+    direct.add_argument("--spacy-model", help="installed English spaCy model for Presidio")
+    for command in (p, direct):
+        command.add_argument("target", type=Path)
+        command.add_argument("--ocr-language", default="eng", help="OCR language used for the source")
+        command.add_argument("--task", choices=["notes", *evidence.TASKS], default="notes",
+                             help="notes, clinical or medications for training JSONL, pharma for research CSV or JSON")
+        command.add_argument("--blocklist", type=Path, default=DEFAULT_BLOCKLIST)
     args = parser.parse_args()
     try:
-        review(args.folder, args.target, args.task, args.blocklist,
-               source=args.source, ocr_language=args.ocr_language)
+        if args.command == "review-direct":
+            review_direct(args.source, args.target, args.task, args.blocklist,
+                          ocr_language=args.ocr_language, spacy_model=args.spacy_model)
+        else:
+            review(args.folder, args.target, args.task, args.blocklist,
+                   source=args.source, ocr_language=args.ocr_language)
     except InputProblem as exc:
         parser.exit(2, f"{exc}\n")
     except (OSError, EOFError, ValueError, IndexError, KeyError, TypeError, RecursionError,

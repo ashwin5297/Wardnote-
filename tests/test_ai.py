@@ -84,7 +84,9 @@ def test_provider_boundary_and_exact_body(monkeypatch, provider, profile):
         assert row["status"] == "unreviewed" and "conversations" not in row["candidate"]
         receipt = {"inspection": row["inspection"], "note": row["clean"], "ranges": row["ranges"],
                    "known": row["privacy_hints"], "task": profile}
-        compare = {**receipt, "source": sentences, "compared": True}
+        compare = {**receipt, "source": sentences, "compared": True, "authorized": True}
+        assert post("/api/review/compare", {**compare, "authorized": False})[0] == 422
+        assert post("/api/review/compare", {**compare, "authorized": "true"})[0] == 422
         assert post("/api/review/compare", {**compare, "source": "changed"})[0] == 422
         assert post("/api/review/compare", {**compare, "compared": False})[0] == 422
         approved = post("/api/review/compare", compare)[1]

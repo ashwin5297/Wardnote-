@@ -209,7 +209,8 @@
           <section><h3>Private source</h3><div id="compare-source" dir="auto"></div></section>
           <section><h3>Proposed output</h3><div id="compare-output" dir="auto"></div></section>
         </div>
-        <p>Check unlabelled names in every language, contact details, ages, jobs and rare histories. Confirm doses and denials. If unsure, go back and redact or leave it unreviewed.</p>
+        <p>Check unlabelled names, contacts, rare histories and locations. A job can identify someone even after their age is masked. Confirm doses and denials. If unsure, go back and redact or leave it unreviewed.</p>
+        <label class="compare-check"><input type="checkbox" id="authorized-reviewer" autocomplete="off" /> I am authorized to review this record for the selected purpose.</label>
         <label class="compare-check"><input type="checkbox" id="compared" autocomplete="off" /> I compared the source and output and checked for missed identifiers and clinical errors.</label>
         <p id="compare-error" role="alert"></p>
         <div class="dialog-actions">
@@ -224,7 +225,7 @@
         <button class="icon-btn dismiss" aria-label="Close findings"><i data-icon="x"></i></button>
       </div>
       <div class="modal-body">
-        <p class="support">This local view contains source text. Keep a value only when you can confirm its clinical meaning. Each choice applies to the highlighted occurrence alone.</p>
+        <p class="support">This local view contains source text. Resolve age and occupation separately. Mask occupations or leave the record blocked. Keep other values only when you can confirm their clinical meaning.</p>
         <div id="resolve-items"></div>
         <p id="resolve-status" role="status"></p>
         <div class="dialog-actions">

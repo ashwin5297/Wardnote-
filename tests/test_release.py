@@ -191,7 +191,7 @@ def test_shift_nonstandard_dates_consistently():
 def test_receipt_for_confirmed_value_cannot_exempt_different_text():
     from src import release
     ranges = [[0, 3]]
-    data = dict(source="500 mg", note="500 mg", task="notes", compared=True, known=[], ranges=ranges,
+    data = dict(source="500 mg", note="500 mg", task="notes", compared=True, authorized=True, known=[], ranges=ranges,
                 inspection=release.inspection(b"private", "500 mg", "500 mg", [], ranges))
     proof = release.review_token(b"private", data, comparing=True)
     for changed in [{"note": "500 mg", "ranges": [[0, 6]]}, {"note": "Bob etc", "ranges": ranges}]:

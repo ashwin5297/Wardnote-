@@ -4,7 +4,7 @@
 
 Run the commands in this guide from the project root, the folder containing `app.py`. Use Python 3.10 or newer. The examples assume an active virtual environment. If you followed the [quick start](../README.md#quick-start) without activating one, replace `python` with `.venv/bin/python` on macOS or Linux, or `.\.venv\Scripts\python.exe` on Windows.
 
-**Upgrading to 0.9.0** — Prepare a new folder from the originals and review each record again. Wardnote rejects batches from 0.8.1 and earlier. Review previous downloads, shared prompts and training datasets separately. [What changed](release-0.9.md)
+**Upgrading to 0.9.1** — Prepare a new folder from the originals and review each record again. Wardnote rejects batches from 0.9.0 and earlier. Review previous downloads, shared prompts and training datasets separately. [What changed](release-0.9.1.md)
 
 ## Open the Wardnote review interface
 
@@ -28,7 +28,7 @@ Open **http://127.0.0.1:8765** in your browser. To choose a different local port
 - Switch between **De-identified** and **Source text** to inspect the extracted narrative and highlighted spans. Choose **Fields** to see a table of detected entity types and source values. Both source views display original identifiers. **Audit report** lists masked low-confidence findings for the session.
 - Records start **Unreviewed** even if the detector finds nothing. Choose the authorized task, then **Compare & approve**. Read the entire private source and proposed output. Check unlabelled names, ages, jobs, locations and rare combinations in every language. Check units, doses and denials. With OCR, compare against the original document too.
 - Use **Redact text** for anything missed. Select a phrase in **Source text**, or type it in the dialog. Inspect all matches, then choose **Apply to record**. Applying or undoing a mask clears all approvals and selected evidence and reruns checks.
-- Confirm the comparison and choose **Approve record** only when satisfied. For extraction, also review and approve the evidence. The built-in Copy and export actions require the same task approval. Research Copy includes only the approved research row. A checkbox records your confirmation. Wardnote cannot verify your judgement.
+- Confirm that you are authorized for the selected task, confirm the comparison and choose **Approve record** only when satisfied. For extraction, also review and approve the evidence. The built-in Copy and export actions require the same task approval. Research Copy includes only the approved research row. These are reviewer attestations. The hospital must control access to the laptop and verify reviewer identity, authorization and training.
 - Clear the session to discard the active review and close the server with Ctrl+C. [Protect copies outside the tab](#protect-local-copies).
 
 The interface uses tag redaction. You can launch it with `--spacy-model en_core_web_sm`, `--blocklist PATH`, or `--ocr-language eng+hin` after installing the corresponding local models or language packs. Images require Tesseract. Use the batch command for keyed aliases, shifted dates and PDF blackout. Browser import accepts up to 12 MiB per file, 250 records and one million extracted text characters per file.
@@ -38,11 +38,26 @@ The interface uses tag redaction. You can launch it with `--spacy-model en_core_
 A chart number can also appear as a dose or lab value. The review desk marks an unresolved record **Blocked** and disables the built-in copy, approval, AI and export actions for that record. Other eligible records remain available.
 
 1. Open **Resolve findings** in a private setting. The highlighted text and nearby words come from the original record.
-2. Choose **Mask as private** or **Keep as a clinical value** for each highlighted occurrence. When uncertain, leave it blocked and obtain a clinical review.
+2. Choose **Mask as private** or, where available, **Keep as a clinical value** for each highlighted occurrence. When uncertain, leave it blocked and obtain a clinical review.
 3. Choose **Apply decisions**, compare the result with the source, then approve separately for the intended purpose. Changing a decision clears all approvals. Adding or undoing a manual mask also resets prior decisions.
 4. If the second scan still sees a possible identifier, use **Redact text** or reimport with an updated site blocklist. Only ambiguous values offer a clinical exception. The exception applies to the exact reviewed text. Changing a passage selection or destination invalidates the sharing preview.
 
 The local interface necessarily displays source identifiers during review. Keep it away from screen sharing and unapproved browser extensions. Wardnote cannot control operating system screenshots, browser selection or external clipboard tools.
+
+### Review age and occupation
+
+Try the invented note below with **Import documents → Paste text**.
+
+```text
+A 94-year-old woman is the only lighthouse keeper in her village.
+Continue metformin 500 mg daily. No adverse reactions were reported.
+```
+
+Wardnote masks the age and occupation in the proposed text. Open **Resolve findings**. Choosing **Mask as private** for `94` leaves the occupation unresolved. Mask the occupation separately. Confirm that the job title has gone and the dose and denial remain. Then compare both texts for the selected task.
+
+An **Occupation** finding requires masking. When a phrase near an age could also be clinical, **Potentially identifying description** permits an exception for just that occurrence. Only keep confirmed clinical text. If the rules would erase an essential clinical fact, leave the note out and obtain a local review.
+
+The rules cover selected occupation labels, including `Occupation`, `Profession`, `Job title`, `पेशा` and `व्यवसाय`, and English cues such as “works as” and “retired”. They can miss local idioms, unusual phrasing, OCR errors or an indirect description of someone's work. Review employers, locations, family ties and rare histories separately. Add local terms to a private blocklist and [test your own invented cases](#test-local-templates).
 
 ## Choose what to extract
 
@@ -114,7 +129,7 @@ python app.py prepare examples/synthetic.jsonl demo-review
 python app.py review demo-review demo-reviewed.jsonl --source examples/synthetic.jsonl
 ```
 
-Use a private terminal with logging off. Review displays the original extracted text alongside the proposed version. Read both and type `COMPARED` to confirm the check, then `APPROVE` to include the record. Press Enter at either step to skip it. The two synthetic visits should produce two candidates. Choose fresh output paths on reruns. Each line of the reviewed file contains one conversation.
+Use a private terminal with logging off. Review displays the original extracted text alongside the proposed version. Read both and type `COMPARED` to confirm your authorization and the comparison, then `APPROVE` to include the record. Press Enter at either step to skip it. The two synthetic visits should produce two candidates. Choose fresh output paths on reruns. Each line of the reviewed file contains one conversation.
 
 ```json
 {"conversations":[{"role":"user","content":"Write an example clinical note in discharge-summary style."},{"role":"assistant","content":"...reviewed note..."}]}
@@ -122,13 +137,24 @@ Use a private terminal with logging off. Review displays the original extracted 
 
 This is a text-only note-generation task with a fixed instruction. For Unsloth, load the JSONL with the JSON dataset loader and use the `conversations` column with your chosen MedGemma tokenizer/chat template. The file contains ordinary role/content messages without pre-rendered control tokens. A grounded clinical summarization experiment needs paired clinical inputs and verified target summaries. Model training, model weights and patient splits are outside this program.
 
+### Review without a staging batch
+
+```sh
+python app.py review-direct examples/synthetic.jsonl demo-direct.jsonl
+python app.py review-direct examples/synthetic-pharma.jsonl demo-direct.csv --task pharma
+```
+
+This mode reads one original at a time, applies tag masking and prompts for local decisions. Use `MASK` for an occupation. For a possible clinical collision, choose `MASK` or `CLINICAL`. Review the private source and proposed text. Type `COMPARED` only if you are authorized and have completed the comparison. For evidence tasks, choose quotations and check the selection. Type `APPROVE` to include the record, or press Enter at the comparison or approval prompt to skip it.
+
+This command creates no candidate JSONL, text copies, review PDFs or batch audit. Only approved records enter a private temporary output in the destination directory. The complete file is published at the end. Check for leftovers after crashes. Original files, terminal scrollback and the final export remain sensitive. Use the staged workflow for aliases, date shifting, PDF blackout or a batch audit. Use a new destination on a filesystem supporting hard links.
+
 ### Resolve ambiguous values in a private terminal
 
 ```sh
 python app.py prepare examples/synthetic-pharma.jsonl demo-resolved --resolve
 ```
 
-With `--resolve`, Wardnote shows nearby source text for each ambiguous occurrence. Type `MASK` or `CLINICAL` to confirm its meaning. An unanswered prompt cancels preparation. The example above may complete without prompts. Without the flag an ambiguous record stops the batch and removes its staging directory. This also applies to PDF blackout. Avoid terminals with logging enabled.
+With `--resolve`, Wardnote shows nearby source text for each ambiguous occurrence. Use `MASK` for an occupation. For other ambiguous findings, type `MASK` or `CLINICAL` to confirm the meaning. An unanswered prompt cancels preparation. The example above may complete without prompts. Without the flag an ambiguous record stops the batch and removes its staging directory. This also applies to PDF blackout. Avoid terminals with logging enabled.
 
 Review requires the current audit, matching candidates and `--source` pointing to the original file or flat input folder in the same order. Use the same `--ocr-language` when applicable. The app checks the extracted text against the stored fingerprint before presenting each candidate. A mismatch stops the export. Keep them together in private storage. Use a new local output path on a filesystem supporting hard links, such as NTFS, APFS or ext4. An interrupted review cannot publish an incomplete export. If a candidate is missing, changed or from an old batch, reimport the original records.
 
@@ -166,7 +192,7 @@ flowchart LR
 | Input | Contract |
 | --- | --- |
 | UTF-8 TXT | One patient's note per file. Supported labels include `Name:`, `Patient name:` and `UHID:`. |
-| UTF-8 CSV or JSONL | One note per row. Required string `text`. Optional strings `patient_id` (local UHID) and `patient_name` provide matching context. Other columns are dropped. Give each JSON field a unique key. Names repeated inside the note still require detection. |
+| UTF-8 CSV or JSONL | One note per row. Required string `text`. Optional strings `patient_id` (local UHID) and `patient_name` provide matching context. For standard file imports, text values in `occupation`, `profession`, `job_title` or `job title` can flag a matching phrase in the note. Only matching text is forwarded into the review. Other columns are dropped. Give each JSON field a unique key. Names repeated inside the note still require detection. |
 | FHIR R4 JSON | One clinical DocumentReference, textual Observation, DiagnosticReport or single-patient document Bundle. For numeric or coded observations supply a full narrative with units. See the [import guide](regional-hims.md) for supported sections, attachments and limits. |
 | UTF-8 HL7 v2 (`.hl7`) | ORU R01 and MDM T02 messages with a single patient and final or corrected text observations. The importer rejects unsupported observations so reviewers can obtain the complete report. |
 | PDF | The default extracts its text layer. Image-only pages cause an error. Mixed image/text pages may yield incomplete clinical text. The optional blackout mode has stricter input requirements below. |
@@ -211,13 +237,13 @@ The runtime loads the installed spaCy package or a local model directory. A miss
 
 ## Test local templates
 
-Recreate your hospital's templates **with invented data only**. Start with [five synthetic examples](../examples/synthetic-site.jsonl). Include each language and script, case variations, unlabelled and wrapped names, identifiers that resemble doses, unusual age and job combinations, and negative clinical findings. The detector flags some capitalized, lowercase and Devanagari names and some ages for review. These rules can miss other names and flag ordinary language.
+Recreate your hospital's templates **with invented data only**. Start with [eleven synthetic examples](../examples/synthetic-site.jsonl). Include each language and script, case variations, unlabelled and wrapped names, identifiers that resemble doses, unusual age and job combinations, and negative clinical findings. The detector flags some capitalized, lowercase and Devanagari names and some ages for review. These rules can miss other names and flag ordinary language.
 
 ```sh
 python check_forms.py --site-cases examples/synthetic-site.jsonl
 ```
 
-For your own local JSONL, replace the path, optionally adding `--blocklist PATH` and `--spacy-model MODEL` to match your launch settings. Each line needs `text`, a nonempty `must_mask` list of private strings, a nonempty `must_keep` list of clinical strings and `expected` set to `blocked` for unresolved findings or `unreviewed` for a record awaiting comparison. All test strings must appear in the original text. The command reports failing line numbers without printing notes. A passing example covers only that template and those values. Keep site fixtures private.
+For your own local JSONL, replace the path, optionally adding `--blocklist PATH` and `--spacy-model MODEL` to match your launch settings. Each line needs `text`, a nonempty `must_mask` list of private strings, a nonempty `must_keep` list of clinical strings and `expected` set to `blocked` for unresolved findings or `unreviewed` for a record awaiting comparison. All test strings must appear in the original text. The command checks the proposed text again after masking age alone when other questions remain and after masking all flagged occurrences. It reports failing line numbers without printing notes. A passing example covers only that template and those values. Keep site fixtures private.
 
 ## Permanent PDF blackout
 
@@ -244,6 +270,7 @@ The filter checks both source and cleaned text after trimming. It skips fewer th
 
 Use an encrypted volume with private permissions and no cloud sync for originals, staging, browser downloads, temporary files, exports and keys. Configure the browser to ask where to save each file. Keep these locations outside Git. On POSIX, Wardnote creates private staging folders and restricts staged files and terminal exports to the owner. Check Windows access controls separately.
 
+- **Clipboard controls** are available with `python app.py ui --no-clipboard`. This disables the Copy button and manual chat options and cancels normal copy and cut events on the page. It leaves authorized file export available. It cannot clear old clipboard entries, stop screenshots, control other apps or restrict a user with access to the machine. Separately enabled provider APIs have their own controls.
 - **Pasted notes and TXT uploads** are processed in memory. Other file imports can use the system temporary folder by default. Run `python app.py ui --private-dir PATH` to use an existing protected folder for temporary documents. On POSIX, it must be owner-only, for example mode `0700`. Temporary import files are removed after processing. Check for leftovers after a crash. Configure system temporary storage for other programs, including OCR tools.
 - **Clearing a session** discards the active review. Clipboard history, downloads, terminal scrollback, batch files, backups and messages already shared can remain. Disable clipboard sync and history, avoid recording the screen or terminal, and use a managed browser without unapproved extensions or online text services.
 - **After review**, account for `candidates.jsonl`, text, any PDF files, the audit and final exports. Apply the hospital's retention and disposal policy to each copy. Wardnote cannot encrypt the disk, verify sync settings, erase backups or retract a prompt.

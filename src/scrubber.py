@@ -4,6 +4,7 @@ from pathlib import Path
 import sysconfig
 import unicodedata
 
+from . import occupations
 from .surrogates import normalize, person_alias, shift_dates
 
 
@@ -46,7 +47,7 @@ OTHER_ID_LABEL = r"(?:passport|voter id|beneficiary id|roll no)"
 # boundary can expose the name in the previous column or hide the next dose.
 PRIVATE_LABEL = "(?:" + "|".join((
     NATIONAL_LABEL, CHART_LABEL, VISIT_LABEL, PHONE_LABEL, BIRTH_LABEL, ADDRESS_LABEL,
-    PERSON_LABEL, RELATIVE_LABEL, OTHER_ID_LABEL, r"(?:aadhaar|aadhar|abha|pan)(?: (?:id|number|no\.?))?",
+    PERSON_LABEL, RELATIVE_LABEL, occupations.LABEL, OTHER_ID_LABEL, r"(?:aadhaar|aadhar|abha|pan)(?: (?:id|number|no\.?))?",
 )) + ")"
 COLUMN = (r"(?:" + PRIVATE_LABEL + r"|age|gender|sex|dose|treatment|admission|rx|plan|bp|blood pressure|"
           r"pulse|weight|height|spo2|hr|rr|temperature|glucose|platelets?|hba1c|state|history|"
@@ -111,17 +112,9 @@ LOWER_NAME = re.compile(
     r"admitted|came|complained|underwent|received|aged|has|denies|had|developed|"
     r"continues|followed|went|lives|spoke|called|takes|requires|suffers|discharged)\b))", re.M)
 DEVANAGARI_NAME = re.compile(r"(?:(?<=^)|(?<=[.।!?] )|(?<=मरीज )|(?<=रोगी ))[\u0900-\u0963]{2,}[ \t]+[\u0900-\u0963]{2,}", re.M)
-AGE = re.compile(r"\b(?:aged?\s*[:=-]?\s*([1-9]\d{0,2})\b|([1-9]\d{0,2})[ -]*(?:years?[ -]*old\b|y/?o\b|yrs?\b|वर्ष))", re.I)
-WORK = re.compile(r"\b(?:occupation|profession|retired|employed|works? as|working as|only|sole|"
-                  r"pilot|surgeon|keeper|mayor|teacher|judge|artist|driver|engineer|farmer|musician)\b", re.I)
-# A profession can identify a person even when the age itself is removed.
-# Ask about the complete descriptor, leaving the clinical predicate visible.
-DESCRIPTOR = re.compile(
-    r"[ \t]+(?!(?:patient|woman|man|male|female|child|boy|girl|infant|with|on|who|has|was|is|"
-    r"presented|attended|diagnosed|admitted)\b)"
-    r"([a-z][a-z'-]*(?:[ \t]+[a-z][a-z'-]*){0,4}?)"
-    r"(?=,|[ \t]+(?:presented|attended|arrived|visited|returned|reported|with|from|was|is|"
-    r"came|has|had|complained|developed|underwent|received|denies)\b)", re.I)
+OCCUPATION_FIELD = re.compile(
+    FIELD_START + occupations.LABEL + r"[ \t]*[:：=\-–—]" + AFTER_SEPARATOR +
+    r"([^\r\n;|\t]+?)" + FIELD_END, re.I | re.M)
 HEADINGS = {"patient name", "patient id", "date of birth", "birth date", "father name", "mother name",
             "spouse name", "guardian name", "adverse reactions", "clinical course", "discharge plan",
             "review date", "blood pressure", "heart rate", "chief complaints", "medical history",
@@ -244,7 +237,7 @@ def ambiguous(text, hit):
     left = text[max(0, hit.start-48):hit.start]
     right = text[hit.end:hit.end+32]
     value = text[hit.start:hit.end]
-    if hit.kind in ("AGE", "DESCRIPTOR"):
+    if hit.kind in ("AGE", "DESCRIPTOR", "OCCUPATION"):
         return True
     if hit.kind == "PIN":
         return not re.search(r"\b(?:pin(?: code)?|postal(?: code)?|zip)[ :#=-]*$", left, re.I)
@@ -349,13 +342,10 @@ class Scrubber:
                 matches.extend(Match(*m.span(), kind, score) for m in pattern.finditer(text))
         matches.extend(Match(start, end, "PRIVATE", 1.0) for start, end in manual_spans(text, manual_terms))
         matches.extend(Match(*m.span(1), "PERSON", .6) for m in TITLE.finditer(text))
-        employment = bool(WORK.search(text))
-        for age in AGE.finditer(text):
-            descriptor = DESCRIPTOR.match(text, age.end())
-            if descriptor:
-                matches.append(Match(*descriptor.span(1), "DESCRIPTOR", .5))
-            if descriptor or employment or int(age[age.lastindex]) >= 90:
-                matches.append(Match(*age.span(age.lastindex), "AGE", .5))
+        fields = OCCUPATION_FIELD.finditer(text)
+        for start, end, kind in occupations.findings(
+                text, fields, literal, structured_job=any(m.kind == "OCCUPATION" for m in matches)):
+            matches.append(Match(start, end, kind, .65 if kind == "OCCUPATION" else .5))
         if self.analyzer:
             matches.extend(Match(m.start, m.end, m.entity_type, m.score) for m in
                            self.analyzer.analyze(text=text, entities=sorted(CATEGORIES), language="en"))
@@ -375,7 +365,12 @@ class Scrubber:
         for m in sorted(matches, key=lambda x: (x.start, -x.end, -x.score)):
             if merged and m.start < merged[-1].end:
                 prev = merged[-1]
-                if m.end > prev.end:
+                if prev.kind == "DESCRIPTOR" and m.kind != "DESCRIPTOR":
+                    # A broad description must never turn a nested identifier
+                    # into a clinical exception.
+                    kind = "OCCUPATION" if m.kind == "OCCUPATION" else "PRIVATE"
+                    merged[-1] = Match(prev.start, max(prev.end, m.end), kind, m.score)
+                elif m.end > prev.end:
                     merged[-1] = Match(prev.start, m.end, "PRIVATE", min(prev.score, m.score))
             else:
                 merged.append(m)
@@ -397,6 +392,8 @@ class Scrubber:
                 if questions is not None:
                     questions.append(dict(id=code, kind=m.kind, decision=choice, value=original,
                                           before=text[max(0, m.start-45):m.start], after=text[m.end:m.end+45]))
+                if choice == "clinical" and m.kind == "OCCUPATION":
+                    raise InputProblem("Mask the occupation separately or leave the record blocked.")
                 if choice == "clinical":
                     if exempt is not None:
                         exempt.append([m.start + offset, m.end + offset])

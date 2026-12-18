@@ -39,10 +39,11 @@
       select.dataset.position = q.id;
       select.add(new Option("Choose a decision", ""));
       select.add(new Option("Mask as private", "mask"));
-      select.add(new Option("Keep as a clinical value", "clinical"));
+      if (q.kind !== "OCCUPATION")
+        select.add(new Option("Keep as a clinical value", "clinical"));
       select.value = q.decision || "";
       select.onchange = update;
-      label.append(context, select);
+      label.append(el("b", "", categories[q.kind] || q.kind), context, select);
       items.append(label);
     }
     update();

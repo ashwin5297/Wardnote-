@@ -19,6 +19,8 @@ def compare(page):
     expect(page.locator("#compare-source")).not_to_be_empty()
     expect(page.locator("#compare-output")).not_to_be_empty()
     page.locator("#compared").check()
+    expect(page.locator("#compare-confirm")).to_be_disabled()
+    page.locator("#authorized-reviewer").check()
     page.locator("#compare-confirm").click()
     expect(page.locator("#compare-dialog")).to_be_hidden()
 
@@ -395,3 +397,65 @@ def test_comparison_copy_and_local_defaults(width):
             browser.close()
             server.shutdown()
             worker.join(timeout=5)
+
+
+@pytest.mark.parametrize("clipboard", [False, True])
+def test_occupation_decision_and_clipboard_policy(clipboard):
+    with playwright.sync_playwright() as runtime, ReviewServer(
+            0, Scrubber(), "eng", allowed_chat=["ChatGPT"], clipboard=clipboard) as server:
+        executable = shutil.which("chromium") or runtime.chromium.executable_path
+        if not Path(executable).is_file():
+            pytest.skip("Install Playwright Chromium to exercise the review UI.")
+        browser = runtime.chromium.launch(executable_path=executable)
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            page = browser.new_page(viewport={"width": 390 if not clipboard else 1280, "height": 844})
+            page.set_default_timeout(7000)
+            loc, expect = page.locator, playwright.expect
+            page.goto(f"http://127.0.0.1:{server.server_port}")
+            page.get_by_role("button", name="Import documents", exact=True).click()
+            loc("#paste-tab").click()
+            note = ("A 94-year-old woman is the only lighthouse keeper in her village. "
+                    "Continue metformin 500 mg for diabetes. No adverse reactions were reported.")
+            loc("#pasted").fill(note)
+            loc("#extract-paste").click()
+            expect(loc("#record-status")).to_have_text("Blocked")
+            expect(loc("#note")).not_to_contain_text("keeper")
+            loc("#resolve-open").click()
+            choices = loc("#resolve-items select")
+            expect(choices).to_have_count(2)
+            choices.first.select_option("mask")
+            expect(loc("#resolve-apply")).to_be_disabled()
+            expect(choices.last.locator('option[value="clinical"]')).to_have_count(0)
+            choices.last.select_option("mask")
+            loc("#resolve-apply").click()
+            expect(loc("#record-status")).to_have_text("Unreviewed")
+            expect(loc("#copy")).to_be_disabled()
+            expect(loc("#export")).to_be_disabled()
+            compare(page)
+            expect(loc("#record-status")).to_have_text("Approved")
+            page.evaluate("navigator.clipboard.writeText = async s => { window.copied = s; }")
+            page.evaluate("document.querySelector('#copy').onclick()")
+            if clipboard:
+                assert "keeper" not in page.evaluate("window.copied")
+                share(page, "<OCCUPATION>")
+                expect(loc("#ai-share")).to_be_visible()
+                preview = loc("#ai-preview").input_value()
+                assert "<OCCUPATION>" in preview and "keeper" not in preview and "metformin" not in preview
+                loc("#ai-dialog .dismiss").click()
+            else:
+                expect(loc("#copy")).to_be_hidden()
+                expect(loc("#ai-open")).to_be_hidden()
+                assert not page.evaluate("window.copied")
+                assert not page.evaluate("document.dispatchEvent(new Event('copy', {cancelable:true}))")
+                assert page.request.get(f"http://127.0.0.1:{server.server_port}/api/ai/options").json() == {
+                    "providers": {}, "clipboard": False}
+            with page.expect_download() as event:
+                loc("#export").click()
+            content = Path(event.value.path()).read_text()
+            assert "keeper" not in content and "<OCCUPATION>" in content and "500 mg" in content
+        finally:
+            browser.close()
+            server.shutdown()
+            thread.join(timeout=5)

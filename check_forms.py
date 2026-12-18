@@ -37,11 +37,24 @@ def validate_site(path, scrubber):
                         or case["expected"] not in ("blocked", "unreviewed")):
                     raise ValueError()
                 row = inspect_record(case, scrubber)
+                checks = [row]
+                questions = row["questions"]
+                if questions:
+                    # Repeat the original failure sequence. An age decision must
+                    # not release another, unresolved identifier.
+                    age_only = {q["id"]: "mask" for q in questions if q["kind"] == "AGE"}
+                    if 0 < len(age_only) < len(questions):
+                        partial = inspect_record(case, scrubber, decisions=age_only)
+                        if not partial["blocked"] or partial["candidate"]:
+                            raise ValueError()
+                        checks.append(partial)
+                    decisions = {q["id"]: "mask" for q in questions}
+                    checks.append(inspect_record(case, scrubber, decisions=decisions))
             except (KeyError, TypeError, ValueError, RecursionError):
                 raise ValueError(f"Check the synthetic case on line {number}.") from None
-            if any(t.casefold() in row["clean"].casefold() for t in masks):
+            if any(t.casefold() in result["clean"].casefold() for result in checks for t in masks):
                 raise ValueError(f"Line {number} retained a private value.")
-            if any(t not in row["clean"] for t in retained):
+            if any(t not in result["clean"] for result in checks for t in retained):
                 raise ValueError(f"Line {number} lost clinical content.")
             if row["issue"] or row["blocked"] != (case["expected"] == "blocked"):
                 raise ValueError(f"Line {number} has an unexpected review state.")

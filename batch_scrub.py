@@ -10,7 +10,7 @@ from src import hims, hl7, release
 from src.json_input import read_json
 from src.audit import Audit
 from src.export_medgemma import quality_issue, write_row
-from src.scrubber import DEFAULT_BLOCKLIST, InputProblem, Scrubber, load_blocklist, local_analyzer
+from src.scrubber import DEFAULT_BLOCKLIST, InputProblem, Scrubber, load_blocklist, local_analyzer, matching_terms
 
 EXTENSIONS = {".txt", ".csv", ".jsonl", ".json", ".hl7", ".pdf", ".png", ".jpg", ".jpeg"}
 
@@ -37,7 +37,17 @@ def records(path, ocr_language):
                 if (not isinstance(row, dict) or None in row or not isinstance(row.get("text"), str)
                         or (suffix == ".csv" and None in row.values())):
                     raise InputProblem("Invalid input row.")
-                yield {k: row[k] for k in ("text", "patient_id", "patient_name") if k in row}
+                if suffix == ".jsonl" and row.get("status") == "unreviewed" and set(row) == {"status", "text"}:
+                    raise InputProblem("Review files are not source records. Reimport the original input.")
+                record = {k: row[k] for k in ("text", "patient_id", "patient_name") if k in row}
+                # Only forward occupation values that already appear in the
+                # clinical text. Never expose unrelated columns in the browser.
+                jobs = [("OCCUPATION", value) for column, value in row.items()
+                        if column.casefold() in ("occupation", "profession", "job_title", "job title")
+                        and isinstance(value, str) and value.strip()]
+                if jobs:
+                    record["source_terms"] = matching_terms(row["text"], jobs)
+                yield record
     elif suffix == ".pdf":
         import pymupdf
         with pymupdf.open(path) as doc:
@@ -62,7 +72,9 @@ def prepare_record(row, scrubber, number, interactive):
         for q in review.questions:
             print(f"Row {number} · {q['kind']} · local source context")
             print(repr(q["before"] + "⟦" + q["value"] + "⟧" + q["after"]))
-            choice = input("Type MASK or CLINICAL to confirm this occurrence: ").strip()
+            prompt = ("Type MASK to remove this occupation or Enter to cancel: "
+                      if q["kind"] == "OCCUPATION" else "Type MASK or CLINICAL to confirm this occurrence: ")
+            choice = input(prompt).strip()
             if choice not in ("MASK", "CLINICAL"):
                 raise InputProblem("Review cancelled. No batch saved.")
             decisions[q["id"]] = choice.lower()
