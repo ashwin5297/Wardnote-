@@ -4,7 +4,7 @@
 
 Run the commands in this guide from the project root, the folder containing `app.py`. Use Python 3.10 or newer. The examples assume an active virtual environment. If you followed the [quick start](../README.md#quick-start) without activating one, replace `python` with `.venv/bin/python` on macOS or Linux, or `.\.venv\Scripts\python.exe` on Windows.
 
-**Upgrading to 0.10.1** — Prepare a new folder from the originals and review each record again. Wardnote rejects staged batches from 0.10.0 and earlier. Review previous downloads, shared prompts and training datasets for split identifiers or lost doses. [What changed](release-0.10.1.md)
+**Upgrading to 0.10.2** — Prepare a new folder from the originals and review each record again. Wardnote rejects staged batches from 0.10.1 and earlier. Treat all earlier PDFs as unreviewed, including when someone approved the corresponding text. [Upgrade and cleanup guidance](release-0.10.2.md)
 
 ## Open the Wardnote review interface
 
@@ -89,6 +89,18 @@ Label rules run together on every note so mixed-language records can be checked.
 **For images**, choose **Import documents → Upload files → Image OCR**. Install [Tesseract language data](https://tesseract-ocr.github.io/tessdoc/Data-Files.html) locally before disconnecting. Check `tesseract --list-langs`. For a mixed-language scan, start the server with a combination such as `python app.py ui --hospital-mode --ocr-language hin+eng` and choose **Server default**. A menu choice overrides this setting for images. For terminal review, use for example `python app.py review-direct note.txt approved.jsonl --review-language hi --ocr-language hin+eng`, replacing `note.txt` with an image when needed. Use the same OCR settings for staging and review.
 
 **Check the original image.** OCR may detach a field from its label, reverse characters, corrupt a chart number or change a unit. Wardnote stops some damaged ID fields. It cannot establish that a plausible number or a translated phrase is correct. Compare every digit, unit, denial and interval with the original scan. Correct the text locally and reimport, or skip the record. Have a fluent reviewer validate prompts and synthetic versions of the actual hospital forms before use.
+
+### Try the OCR examples
+
+These invented forms exercise local Tesseract on printed text. They contain a fictional name, a dose, a statement that the patient did not vomit and a follow-up interval. Install the listed language packs and run `python app.py ui --hospital-mode --ocr-language hin+mar+eng`. In **Import documents**, keep **Image OCR → Server default** for the mixed scan. For Marathi alone, start with `--ocr-language mar` and keep **Server default**.
+
+| Scan | Tesseract setting | Remove | Preserve after review |
+| --- | --- | --- | --- |
+| [Hindi](../examples/synthetic-ocr-hi.png) | `hin` | Name after `नाम` | `500 मिलीग्राम`, `उल्टी नहीं हुई`, `48 घंटे` |
+| [Marathi](../examples/synthetic-ocr-mr.png) | `mar` | Name after `नाव` | `500 मिलिग्रॅम`, `उलटी नाही`, `48 तासांनी` |
+| [Mixed Hindi, Marathi and English](../examples/synthetic-ocr-mixed.png) | `hin+mar+eng` | Name and `SYN-8829` | `metformin 500 mg`, `उलटी नाही`, `48 hours` |
+
+Wardnote can flag the negation as a possible name. Compare the exact phrase to the scan before choosing **Keep as a clinical value**. Leave uncertain cases blocked. Run `python -m pytest -q -ra tests/test_ocr_scans.py` to see which real OCR tests ran or were skipped. These examples do not measure performance on handwriting, poor scans or your hospital’s forms.
 
 ## Review combinations of details
 
@@ -236,7 +248,7 @@ flowchart LR
   H --> V[Review exact quotations by task]
   V --> G[Research CSV or JSON]
   V --> X[Extraction training JSONL]
-  S --> P[Optional plain-text PDF blackout]
+  Q --> P[Optional private PDF preview. Always unreviewed. Never export.]
 ```
 
 | Input | Contract |
@@ -303,11 +315,19 @@ Two optional fields simulate reviewer actions in the test runner only. `confirm_
 
 ## Permanent PDF blackout
 
+**Private previews only. Do not release a PDF.** The browser reviews extracted text. The optional terminal command below creates a separate visual preview during preparation. It can still contain a landmark, name or clinical detail that you later remove from the text. Final comparison, edits and approval apply only to the text export. Wardnote has no PDF approval or release operation.
+
 ```sh
-python app.py prepare discharge.pdf pdf-review --redact-pdf --spacy-model en_core_web_sm
+python app.py prepare discharge.pdf pdf-review --redact-pdf
 ```
 
-This mode accepts plain digital text pages. It refuses pages with images, vector graphics, links, forms or annotations. For detected spans, PyMuPDF maps character bounds, supplements them with `search_for`, then calls `add_redact_annot` and `apply_redactions`. It renders the resulting pages into a fresh raster-only PDF. Source metadata, attachments, prior revisions and selectable source text are excluded. Blackouts always cover detected values, even when the companion text uses aliases. Verify every output visually against its source, including repeated headers and page boundaries. A missed identifier can remain **visible in the pixels**. Approving a JSONL row reviews only its text.
+The preview goes in `pdf-review/unreviewed-pdfs/UNREVIEWED-000001.pdf`. Every page has a red warning below the original image. Keep the whole staging directory private. Choose a destination outside it for approved JSONL, JSON or CSV. Omit `--redact-pdf` to avoid making a preview.
+
+In this fictional example the preview still shows the ferry stop. A reviewer can remove that landmark from the approved text. The PDF stays private and unchanged.
+
+![Blackout preview of a fictional note. The name and MRN are covered but a location remains visible above the red UNREVIEWED warning.](images/unreviewed-pdf.png)
+
+This mode accepts plain digital text pages. It refuses pages with images, vector graphics, links, forms or annotations. For detected spans, PyMuPDF maps character bounds, supplements them with `search_for`, then calls `add_redact_annot` and `apply_redactions`. It renders the resulting pages into a fresh raster-only PDF. Source metadata, attachments, prior revisions and selectable source text are excluded. A missed identifier can remain **visible in the pixels**.
 
 ## Audit and dataset review
 
@@ -316,7 +336,8 @@ Preparation creates a new private staging directory. Review writes a separate fi
 | File | Use |
 | --- | --- |
 | `deid_audit_report.json` | Counts of resolved replacement spans, including zero counts for six principal categories. A low-confidence entry contains the 1-based source row, entity, score and masked surrounding words. Scores from 0.40 through 0.65 are included. Each staged record has a source row, decision codes, permitted character ranges, a salted fingerprint of the extracted source and a fingerprint of the proposed text and ranges. This detects accidental edits. Protect both files against modification. Fixed clinical cue words remain visible, and other context tokens collapse to ellipses. Counts measure detections. Estimating recall requires labelled reference data. |
-| `review-NNNNNN.txt` | Scrubbed candidate indexed by source row. In PDF blackout mode there is also a matching PDF. |
+| `review-NNNNNN.txt` | Scrubbed text candidate indexed by source row. |
+| `unreviewed-pdfs/UNREVIEWED-NNNNNN.pdf` | Optional private preview. Its audit status stays `unreviewed`, even after text approval. |
 | `candidates.jsonl` | Private staging rows with `status` set to `unreviewed` and a `text` field. Only review creates training conversations. Corrections can be made by fixing the inputs or blocklist and rerunning into a new directory. |
 | Your review output | Only records or evidence you explicitly approve for the selected task. Original filenames, UHIDs and audit metadata are excluded from the export schema. |
 
@@ -330,7 +351,7 @@ python app.py ui --hospital-mode
 
 Check the **Hospital mode** banner before opening a record. External AI endpoints, chat transfers, skill downloads and built-in copying are disabled for the session. The server refuses `--allow-ai` and `--enable-ai-api` in this mode. Local evidence review still works. An explicitly configured FHIR connection is separate. Leave `--fhir-base` unset for offline work.
 
-Before any browser export or audit download, check the filename and confirm approved encrypted storage outside cloud sync. The browser chooses its download directory or shows a save prompt. Wardnote cannot see the directory, encrypt the file or verify its destination. `--private-dir` controls temporary imports only. Cancel the download if you cannot verify storage.
+Before any browser export or audit download, check the filename and confirm approved encrypted storage outside cloud sync. The browser chooses its download directory or shows a save prompt. Wardnote cannot see the directory, encrypt the file or verify its destination. Cancel the download if you cannot verify storage.
 
 Clearing removes the active queue, changes, approvals and unsaved audit from this tab. Originals, downloads, saved reports, existing clipboard history, staging files, backups and prior provider copies remain. Hospital mode does not restrict screenshots, other applications or someone who can restart the server. Use hospital-managed access controls.
 
@@ -339,7 +360,8 @@ Clearing removes the active queue, changes, approvals and unsaved audit from thi
 Use an encrypted volume with private permissions and no cloud sync for originals, staging, browser downloads, temporary files, exports and keys. Configure the browser to ask where to save each file. Keep these locations outside Git. On POSIX, Wardnote creates private staging folders and restricts staged files and terminal exports to the owner. Check Windows access controls separately.
 
 - **Clipboard controls** are available with `python app.py ui --no-clipboard`. This disables the Copy button and manual chat options and cancels normal copy and cut events on the page. It leaves authorized file export available. It cannot clear old clipboard entries, stop screenshots, control other apps or restrict a user with access to the machine. Separately enabled provider APIs have their own controls.
-- **Pasted notes and TXT uploads** are processed in memory. Other file imports can use the system temporary folder by default. Run `python app.py ui --private-dir PATH` to use an existing protected folder for temporary documents. On POSIX, it must be owner-only, for example mode `0700`. Temporary import files are removed after processing. Check for leftovers after a crash. Configure system temporary storage for other programs, including OCR tools.
+- **Browser imports** use memory for TXT, CSV, JSONL, FHIR JSON, HL7 and PDF. PNG and JPEG bytes go through a pipe to local Tesseract. Wardnote does not save the upload to a temporary source file. This applies in both modes and on parsing errors. Protect browser caches, operating system swap, crash dumps and third-party tools separately.
+- **OCR storage** can be directed to an existing encrypted, non-syncing directory with `python app.py ui --hospital-mode --private-dir PATH`. Wardnote passes this path to Tesseract as `TMPDIR`, `TEMP` and `TMP`. On POSIX it must be owned by the current user with owner-only access, for example mode `0700`. Check that local tools honor these settings. This option does not set the browser download folder.
 - **Clearing a session** discards the active review. Clipboard history, downloads, terminal scrollback, batch files, backups and messages already shared can remain. Disable clipboard sync and history, avoid recording the screen or terminal, and use a managed browser without unapproved extensions or online text services.
 - **After review**, account for `candidates.jsonl`, text, any PDF files, the audit and final exports. Apply the hospital's retention and disposal policy to each copy. Wardnote cannot encrypt the disk, verify sync settings, erase backups or retract a prompt.
 
@@ -352,7 +374,7 @@ Use an encrypted volume with private permissions and no cloud sync for originals
 
 ## Run the tests
 
-For full coverage, install Tesseract with the English language pack and verify that `tesseract --list-langs` includes `eng`. Run the following commands in the project's virtual environment.
+For full coverage, install Tesseract with English, Hindi and Marathi language packs and verify that `tesseract --list-langs` includes `eng`, `hin` and `mar`. Run the following commands in the project's virtual environment.
 
 ```sh
 python -m pip install ".[test,ner]" playwright
@@ -368,4 +390,4 @@ python -m pytest -q -ra
 
 Check the summary for skipped tests. Linux runners may also need system libraries for Chromium. The [GitHub Actions workflow](../.github/workflows/tests.yml) shows the Ubuntu setup.
 
-HIMS tests exercise the read path against a synthetic R4 server, mapped CSV, document Bundles and regional labels. GitHub Actions runs synthetic tests on Python 3.10 and 3.12. The optional browser tests exercise the hospital import dialog and check that a manual correction revokes approval and reaches both the downloaded training example and the AI preview. The OCR test uses a synthetic scan and a local Tesseract installation with English data. The optional NER test builds a small local fixture model. A synthetic PDF test checks the rendered blackout, retained clinical pixels, output text extraction, attachments and metadata. PyMuPDF is offered under AGPL/commercial terms. Evaluate dependency licensing for your deployment. [PyMuPDF licensing](https://pymupdf.readthedocs.io/en/latest/about.html#license-and-copyright)
+HIMS tests exercise the read path against a synthetic R4 server, mapped CSV, document Bundles and regional labels. GitHub Actions runs synthetic tests on Python 3.10 and 3.12. The optional browser tests exercise the hospital import dialog and check that a manual correction revokes approval and reaches both the downloaded training example and the AI preview. The OCR tests use fictional English, Hindi, Marathi and mixed-script scans with local Tesseract language data. The optional NER test builds a small local fixture model. A synthetic PDF test checks the rendered blackout, retained clinical pixels, output text extraction, attachments and metadata. PyMuPDF is offered under AGPL/commercial terms. Evaluate dependency licensing for your deployment. [PyMuPDF licensing](https://pymupdf.readthedocs.io/en/latest/about.html#license-and-copyright)

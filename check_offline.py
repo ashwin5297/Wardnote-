@@ -87,7 +87,10 @@ def main():
             doc.save(report)
         output = work / "review"
         batch_scrub.main([str(report), str(output), "--redact-pdf"])
-        with pymupdf.open(output / "review-000001.pdf") as pdf:
+        with pymupdf.open(output / "unreviewed-pdfs/UNREVIEWED-000001.pdf") as pdf:
+            require(not list(output.glob("*.pdf")) and "UNREVIEWED" in pdf.metadata["title"]
+                    and release.read_manifest(output)[0]["pdf_preview"] == "unreviewed",
+                    "Private PDF preview is separate and excluded from text approval")
             pixels = pdf[0].get_pixmap(clip=rect + (2, 2, -2, -2)).samples
             require(not pdf[0].get_text() and pixels and max(pixels) < 20,
                     "PDF blackout covers the synthetic name and removes selectable text")

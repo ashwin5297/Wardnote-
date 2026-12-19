@@ -137,7 +137,7 @@ def test_private_upload_directory_cleans_up_after_failure_and_success(tmp_path):
 def test_pasted_text_never_creates_a_temporary_file(monkeypatch):
     def fail(**_):
         pytest.fail("Unexpected temporary directory for plain text")
-    monkeypatch.setattr("src.ui.tempfile.TemporaryDirectory", fail)
+    monkeypatch.setattr("tempfile.TemporaryDirectory", fail)
     record, = extract(TAIL.encode(), ".txt", Scrubber(), "eng")
     assert record["clean"] == TAIL
 

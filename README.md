@@ -2,7 +2,7 @@
 
 **[English](docs/languages/en.md) · [中文（简体）](docs/languages/zh.md) · [हिन्दी](docs/languages/hi.md) · [Español](docs/languages/es.md) · [العربية](docs/languages/ar.md) · [Français](docs/languages/fr.md) · [বাংলা](docs/languages/bn.md) · [Português](docs/languages/pt.md) · [Bahasa Indonesia](docs/languages/id.md) · [اردو](docs/languages/ur.md)**
 
-Wardnote helps hospital teams find and redact protected health information (PHI) on a laptop. Review the source and proposed note side by side, then export approved medication evidence for research or conversational JSONL for MedGemma training.
+Wardnote helps healthcare teams find and redact protected health information (PHI) in clinical notes on a laptop. Compare the source with the proposed text, then export approved medication evidence for research or conversational JSONL for MedGemma training.
 
 **[Download ZIP](https://github.com/ashwin5297/Wardnote-/archive/refs/heads/main.zip)** · [Install on your laptop](#quick-start) · [Try a synthetic note](#try-a-review) · [User guide](docs/user-guide.md)
 
@@ -10,14 +10,16 @@ Wardnote helps hospital teams find and redact protected health information (PHI)
 
 **Why does one 500 disappear?** The first identifies the patient. The second is a dose. Wardnote pauses for a reviewer to confirm the dose before the record can be approved. A rare job and a nearby landmark can still identify someone. [See the final review in ten languages](#illustrated-guides).
 
-[![Synthetic release checks](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml) · [Python 3.10+](#quick-start) · [Apache 2.0](LICENSE) · [Release notes](docs/release-0.10.1.md)
+[![Synthetic release checks](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml) · [Python 3.10+](#quick-start) · [Apache 2.0](LICENSE) · [Version 0.10.2](docs/release-0.10.2.md) · [Cite Wardnote](CITATION.cff)
+
+**PDF safety update** · Wardnote reads PDF uploads in memory. Approval covers the reviewed text only. [Blackout previews](docs/user-guide.md#permanent-pdf-blackout) can still show details removed during final review. Keep them private and out of every release.
 
 **Review offline after setup.** No GPU, API key or paid AI subscription is required. Every record starts unreviewed. Automated detection can miss identifiers. [Check the safeguards](#before-using-real-data) before working with patient records.
 
 ## Find your workflow
 
 - **Hospitals and health informatics teams** can [import electronic health records](docs/regional-hims.md) from supported FHIR R4 documents, HL7 v2 messages and CSV exports, or review notes from PDFs and scanned images.
-- **Teams in India** can check for Aadhaar, ABHA, PAN and hospital identifiers, then [test local names, scripts and ward templates](docs/user-guide.md#test-local-templates).
+- **Teams in India** can check for Aadhaar, ABHA, PAN and hospital identifiers, then [test local names, scripts and ward templates](docs/user-guide.md#test-local-templates). [Try fictional Hindi, Marathi and mixed-script scans](docs/user-guide.md#try-the-ocr-examples).
 - **Pharmaceutical researchers** can [review medication evidence](docs/clinical-examples.md#medication-evidence) with the original wording about doses, adverse events and uncertainty.
 - **Clinical NLP and medical AI teams** can [prepare conversational JSONL](docs/clinical-examples.md#medgemma-training-example) for note generation or clinical information extraction.
 
@@ -116,7 +118,7 @@ Training files use a `conversations` array with `user` and `assistant` messages.
 - **Files** — Import TXT, CSV, JSONL or PDFs with a text layer. PNG and JPEG scans require local Tesseract OCR. Review OCR for missing text and incorrect units. [Formats and limits](docs/user-guide.md#how-records-move-through-the-pipeline)
 - **Hospital systems** — Map a CSV export, open supported HL7 v2 messages or FHIR R4 documents, or read from an authorized FHIR endpoint. Regional presets help you choose an import method. [Connector guide and examples](docs/regional-hims.md)
 - **Local identifiers** — Wardnote checks for names, hospital IDs, contacts and dates, including patterns for Aadhaar, ABHA and PAN. Add hospital, village and ward names to a private [site blocklist](docs/user-guide.md#local-names-wards-and-languages).
-- **Batch processing** — Use the terminal for [consistent aliases and shifted dates](docs/user-guide.md#consistent-aliases-and-dates), [PDF blackout](docs/user-guide.md#permanent-pdf-blackout) and [masked audit reports](docs/user-guide.md#audit-and-dataset-review). Review the rendered PDF separately. A missed name can remain visible.
+- **Batch processing** — Use the terminal for [consistent aliases and shifted dates](docs/user-guide.md#consistent-aliases-and-dates), [private PDF previews](docs/user-guide.md#permanent-pdf-blackout) and [masked audit reports](docs/user-guide.md#audit-and-dataset-review). Keep exports outside the staging folder.
 
 ## What leaves the laptop?
 
@@ -133,11 +135,13 @@ Local file review works offline. A live FHIR lookup sends a request to your conf
 Automated checks can miss names, local spellings and rare combinations of clinical details. Treat source files, review folders and outputs as sensitive. Validate detection in each language and hospital template, review every release and obtain authorization for its specific use. Keep patient records, credentials and private blocklists out of GitHub, including issues and screenshots.
 
 - [Indian legal and ethics notes](docs/india-governance.md) · [Regional privacy coverage](docs/regional-hims.md#regional-privacy-coverage)
-- [Test the installation and 960 synthetic form layouts](docs/user-guide.md#run-the-tests) · [Check your own synthetic templates](docs/user-guide.md#test-local-templates) · [Version 0.10.1 changes](docs/release-0.10.1.md)
+- [Test the installation and 960 synthetic form layouts](docs/user-guide.md#run-the-tests) · [Check your own synthetic templates](docs/user-guide.md#test-local-templates) · [Version 0.10.2 changes](docs/release-0.10.2.md)
 
-**Upgrading from 0.10.0 or earlier?** Reimport the originals. Review previous outputs for split hospital IDs and doses that may have been masked next to phone numbers. For staged review, prepare a fresh batch and supply `--source` with the original file or folder. [Try the synthetic example](docs/user-guide.md#try-it-with-the-synthetic-visits)
+**Upgrading from 0.10.1 or earlier?** Treat all earlier blackout PDFs as unreviewed. Check for temporary upload files after any interrupted session and follow your hospital’s retention policy. Reimport originals into a fresh batch and supply `--source` during review. [Try the synthetic example](docs/user-guide.md#try-it-with-the-synthetic-visits)
 
 ## Share Wardnote or contribute
+
+**Related GitHub topics** · [Health care](https://github.com/topics/healthcare) · [Patient privacy](https://github.com/topics/patient-privacy) · [Clinical NLP](https://github.com/topics/clinical-nlp) · [De-identification](https://github.com/topics/de-identification) · [FHIR](https://github.com/topics/fhir) · [HL7](https://github.com/topics/hl7) · [MedGemma](https://github.com/topics/medgemma)
 
 Share a link to a [guide in your colleague’s language](#illustrated-guides), the [overview image](docs/wardnote-social.png) or [two worked examples of medication evidence and MedGemma output](docs/clinical-examples.md). All examples use invented records.
 

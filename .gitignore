@@ -2,6 +2,7 @@
 *
 !/.gitignore
 !/README.md
+!/CITATION.cff
 !/pyproject.toml
 !/requirements.txt
 !/custom_hospital_blocklist.txt
@@ -19,6 +20,9 @@
 !/examples/synthetic-site.jsonl
 !/examples/synthetic-hospital.jsonl
 !/examples/synthetic-languages.jsonl
+!/examples/synthetic-ocr-hi.png
+!/examples/synthetic-ocr-mr.png
+!/examples/synthetic-ocr-mixed.png
 !/src/web/
 !/src/web/*.html
 !/src/web/*.css
@@ -46,3 +50,4 @@
 !/docs/images/
 !/docs/images/review-??.png
 !/docs/images/wardnote-demo.png
+!/docs/images/unreviewed-pdf.png

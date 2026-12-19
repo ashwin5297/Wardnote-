@@ -4,12 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "india-hospital-deid"
-version = "0.10.1"
+version = "0.10.2"
 description = "Wardnote helps hospitals de-identify clinical notes locally and review medication evidence and MedGemma training data."
 keywords = [
     "clinical-nlp", "de-identification", "phi-redaction", "patient-privacy",
     "health-informatics", "fhir", "hl7", "medgemma", "india", "healthcare",
     "clinical-notes", "offline-ocr", "pharmacovigilance", "multilingual",
+    "health-care", "healthcare-ai", "electronic-health-records", "medical-ocr",
+    "hospital-information-systems", "patient-safety",
 ]
 requires-python = ">=3.10"
 dynamic = ["dependencies"]

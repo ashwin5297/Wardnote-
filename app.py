@@ -37,7 +37,10 @@ def staged_records(folder, source, ocr_language, scrubber):
     manifest = release.read_manifest(folder)
     if source is None:
         raise InputProblem("Supply the original input with --source to compare each unreviewed record.")
-    blackout = any(isinstance(item, dict) and item.get("blackout") for item in manifest)
+    blackout = any(isinstance(item, dict) and item.get("pdf_preview") == "unreviewed" for item in manifest)
+    if blackout:
+        print("UNREVIEWED PDF previews may contain identifiers. Text edits and approval do not "
+              "change or release PDFs. Never share the staging folder.")
     originals = enumerate(batch_scrub.original_records(source, ocr_language, blackout), 1)
     with (folder / "candidates.jsonl").open(encoding="utf-8") as candidates:
         for line, info in zip_longest(candidates, manifest):
@@ -62,6 +65,8 @@ def staged_records(folder, source, ocr_language, scrubber):
 
 
 def review(folder, target, task="notes", blocklist=DEFAULT_BLOCKLIST, *, source=None, ocr_language="eng", review_language="en"):
+    if target.resolve().is_relative_to(folder.resolve()):
+        raise InputProblem("Save the approved export outside the private staging folder.")
     scrubber = Scrubber(load_blocklist(blocklist))
     rows = staged_records(folder, source, ocr_language, scrubber)
     print("Staging files and exports persist after review.")
@@ -142,6 +147,8 @@ def compare_version(number, raw, original, original_ranges, scrubber, review_lan
 
 
 def export_review(rows, target, task, scrubber, review_language="en"):
+    if target.name.rstrip(" .").lower().endswith(".pdf"):
+        raise InputProblem("PDF release is disabled. Only the reviewed text or evidence can be exported.")
     if target.exists():
         raise FileExistsError()
     print("Private review shows source identifiers. Turn off terminal logging. "

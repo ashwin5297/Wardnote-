@@ -448,6 +448,8 @@
           <p class="support">
             TXT, CSV, FHIR JSON, JSONL, HL7, text PDFs, PNG or JPEG · 12 MiB per file
           </p>
+          <p class="support">PDF review covers extracted text only. Check the original pages.
+            Text edits and approval never change or release a PDF.</p>
         </div>
         <div id="paste-pane" hidden>
           <label for="pasted">Clinical text</label
@@ -551,8 +553,9 @@
         </p>
         <h3>Local session</h3>
         <p>
-          Uploads are processed by the local Python service using temporary
-          files when needed. Refreshing the page clears imported records and approvals.
+          Wardnote reads uploads in memory and pipes scans to local Tesseract.
+          Protect browser storage and system temporary files.
+          Refreshing the page clears imported records and approvals.
           Downloads, clipboard history, terminal staging files and provider copies remain.
           Use a private encrypted folder outside cloud sync and follow your retention policy.
         </p>

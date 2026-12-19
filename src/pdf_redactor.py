@@ -1,4 +1,4 @@
-"""Black out matched characters and rebuild a raster-only review copy."""
+"""Private, unreviewed blackout previews. There is no PDF release operation."""
 from collections import defaultdict
 from pathlib import Path
 
@@ -7,10 +7,24 @@ import pymupdf as pdf
 from .release import evaluate
 from .scrubber import InputProblem
 
+NOTICE = "UNREVIEWED - DO NOT RELEASE"
+NOTICE_HEIGHT = 48
+
+
+def _notice():
+    """Rasterize our own warning separately, never over source glyphs."""
+    with pdf.open() as banner:
+        page = banner.new_page(width=360, height=NOTICE_HEIGHT)
+        page.draw_rect(page.rect, color=None, fill=(.55, .06, .10))
+        page.insert_text((12, 20), NOTICE, fontsize=15, fontname="hebo", color=(1, 1, 1))
+        page.insert_text((12, 37), "Text edits and approvals do not apply to this PDF.",
+                         fontsize=11, color=(1, 1, 1))
+        return page.get_pixmap(matrix=pdf.Matrix(2, 2), alpha=False)
+
 
 def redact_pdf(path, destination, scrubber):
-    """Keep the public three-value API and apply the same release gate."""
-    raw, review = reviewed_pdf(path, destination, lambda row: evaluate(row, scrubber))
+    """Write a private preview only. Return source, proposed text and detections."""
+    raw, review = write_preview(path, destination, lambda row: evaluate(row, scrubber))
     return raw, review.clean, review.hits
 
 
@@ -44,12 +58,12 @@ def source_text(path):
         return page_text(source)[0]
 
 
-def reviewed_pdf(path, destination, review_record):
+def write_preview(path, destination, review_record):
     with pdf.open(path) as source, pdf.open() as clean:
         raw, positions = page_text(source)
         review = review_record({"text": raw})
         if review.blocked:
-            raise InputProblem("Resolve privacy findings before PDF export.")
+            raise InputProblem("Resolve privacy findings before creating a private PDF preview.")
         boxes = defaultdict(list)
         for hit in review.hits:
             # Map actual character offsets first, including line breaks and
@@ -67,6 +81,7 @@ def reviewed_pdf(path, destination, review_record):
                 # Only supplement the matched occurrence's glyphs.
                 boxes[page_no].extend(rect for rect in source[page_no].search_for(raw[hit.start:hit.end])
                                       if any(rect.intersects(glyph) for glyph in rects))
+        notice = _notice()
         for page in source:
             for rect in boxes[page.number]:
                 if rect.is_empty or rect.is_infinite:
@@ -76,8 +91,13 @@ def reviewed_pdf(path, destination, review_record):
                 raise InputProblem("Unable to apply redactions.")
             # A fresh document never inherits attachments, metadata, older
             # incremental revisions, embedded fonts or hidden OCR text.
-            out = clean.new_page(width=page.rect.width, height=page.rect.height)
+            # Extend the paper so even a full-bleed page retains all clinical
+            # pixels and the same coordinates. Bake the warning into every page.
+            width = max(360, page.rect.width)
+            out = clean.new_page(width=width, height=page.rect.height + NOTICE_HEIGHT)
             pix = page.get_pixmap(matrix=pdf.Matrix(2, 2), alpha=False, annots=False)
-            out.insert_image(out.rect, pixmap=pix)
+            out.insert_image(page.rect, pixmap=pix)
+            out.insert_image(pdf.Rect(0, page.rect.height, 360, out.rect.height), pixmap=notice)
+        clean.set_metadata({"title": NOTICE, "subject": "Private preview only. Text approval excludes this PDF."})
         clean.save(Path(destination), garbage=4, deflate=True)
     return raw, review

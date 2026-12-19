@@ -1,7 +1,9 @@
 """Synthetic final comparison, revision and storage controls."""
 import json
+import os
 from pathlib import Path
 
+import pymupdf
 import pytest
 
 import app
@@ -14,6 +16,57 @@ CASES = Path(__file__).resolve().parents[1] / "examples" / "synthetic-hospital.j
 PLACE = "the hamlet beyond the northern ferry stop"
 TAIL = "Continue metformin 500 mg twice daily. No hypoglycaemia. Review in 48 hours."
 NOTE = f"She lives in {PLACE}. {TAIL}"
+
+
+def test_text_edit_never_releases_pdf_preview(tmp_path, monkeypatch, capsys):
+    source, stage, target = tmp_path / "original.pdf", tmp_path / "batch", tmp_path / "approved.jsonl"
+    with pymupdf.open() as doc:
+        for line in [f"She lives in {PLACE}.", TAIL]:
+            page = doc.new_page(width=600, height=180)
+            page.insert_text((25, 60), line)
+        doc.save(source)
+    batch_scrub.main([str(source), str(stage), "--redact-pdf"])
+    assert not list(stage.glob("*.pdf"))
+    preview = stage / "unreviewed-pdfs/UNREVIEWED-000001.pdf"
+    before = preview.read_bytes()
+    assert "UNREVIEWED" in capsys.readouterr().out
+    if os.name == "posix":
+        assert preview.stat().st_mode & 0o777 == 0o600
+        assert preview.parent.stat().st_mode & 0o777 == 0o700
+    with pymupdf.open(preview) as doc:
+        assert len(doc) == 2 and doc.metadata["title"] == "UNREVIEWED - DO NOT RELEASE"
+        for page in doc:
+            assert not page.get_text()
+            # The notice is baked into the raster outside the original page.
+            band = page.get_pixmap(clip=pymupdf.Rect(0, 180, 360, page.rect.height))
+            r, g, b = band.pixel(2, 2)
+            assert r > 100 and g < 40 and b < 40 and max(band.samples) > 240
+    with pytest.raises(InputProblem, match="outside"):
+        app.review(stage, preview.parent / "approved.jsonl", source=source)
+    with pytest.raises(InputProblem, match="PDF release"):
+        app.review(stage, tmp_path / "approved.PDF", source=source)
+    with pytest.raises(InputProblem, match="PDF release"):
+        app.review_direct(source, tmp_path / "approved.pdf")
+    answers = iter(["EDIT", PLACE, "redact", "COMPARED", "APPROVE"])
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    app.review(stage, target, source=source)
+    assert "UNREVIEWED PDF" in capsys.readouterr().out
+    assert PLACE not in target.read_text() and "<PRIVATE>" in target.read_text()
+    assert preview.read_bytes() == before and list(tmp_path.glob("*.pdf")) == [source]
+    assert release.read_manifest(stage)[0]["pdf_preview"] == "unreviewed"
+    audit = stage / "deid_audit_report.json"
+    data = json.loads(audit.read_bytes())
+    data["verified_rows"][0]["pdf_preview"] = "approved"
+    audit.write_text(json.dumps(data))
+    with pytest.raises(InputProblem):
+        release.read_manifest(stage)
+
+
+def test_unmarked_pdf_batches_need_reimport(tmp_path):
+    (tmp_path / "deid_audit_report.json").write_text(json.dumps(
+        dict(status="unreviewed", review_version=7, verified_rows=[{"blackout": True}])))
+    with pytest.raises(InputProblem, match="predates"):
+        release.read_manifest(tmp_path)
 
 
 def test_hospital_cases_and_manual_expectations(tmp_path):

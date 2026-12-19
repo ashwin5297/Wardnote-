@@ -8,7 +8,7 @@ from .json_input import read_json
 from . import ai, final_review
 from .scrubber import InputProblem, scrub_record
 
-VERSION = 7
+VERSION = 8
 
 
 def unreviewed(note):
@@ -98,6 +98,8 @@ def read_manifest(folder):
         raise InputProblem("Incomplete batch. Import the source files again.")
     data = read_json(path.read_bytes())
     if (not isinstance(data, dict) or data.get("review_version") != VERSION or data.get("status") != "unreviewed"
-            or not isinstance(data.get("verified_rows"), list)):
+            or not isinstance(data.get("verified_rows"), list)
+            or any(not isinstance(item, dict) or "pdf_preview" not in item
+                   or item["pdf_preview"] not in (None, "unreviewed") for item in data["verified_rows"])):
         raise InputProblem("This batch predates the current checks. Import the original files again.")
     return data["verified_rows"]

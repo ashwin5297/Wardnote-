@@ -215,7 +215,7 @@ def test_pdf_preserves_reviewed_dose_but_destroys_chart_number(tmp_path, monkeyp
     assert not target.exists()
     monkeypatch.setattr("builtins.input", lambda _: "CLINICAL")
     batch_scrub.main([str(source), str(target), "--redact-pdf", "--resolve"])
-    with pymupdf.open(target / "review-000001.pdf") as result:
+    with pymupdf.open(target / "unreviewed-pdfs/UNREVIEWED-000001.pdf") as result:
         assert not result[0].get_text()
         assert max(result[0].get_pixmap(clip=private + (2, 2, -2, -2)).samples) < 20
         pixels = result[0].get_pixmap(clip=dose).samples

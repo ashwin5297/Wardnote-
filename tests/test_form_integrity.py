@@ -319,7 +319,7 @@ def test_pdf_with_wrapped_identifiers_keeps_medication(tmp_path):
     batch_scrub.main([str(original), str(dest), "--redact-pdf"])
     clean = (dest/"review-000001.txt").read_text()
     assert "synthetic" not in clean and "SYN-" not in clean and "Drug name: metformin" in clean
-    with pymupdf.open(dest / "review-000001.pdf") as pdf:
+    with pymupdf.open(dest / "unreviewed-pdfs/UNREVIEWED-000001.pdf") as pdf:
         for rect in hidden:
             assert max(pdf[0].get_pixmap(clip=rect + (2, 2, -2, -2)).samples) < 20
         pix = pdf[0].get_pixmap(clip=keep).samples

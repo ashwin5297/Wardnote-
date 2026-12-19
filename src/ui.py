@@ -6,12 +6,11 @@ import os
 import re
 import secrets
 import subprocess
-import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from batch_scrub import EXTENSIONS, records
+from batch_scrub import EXTENSIONS, read_records
 from .json_input import read_json
 from .languages import LANGUAGES
 from . import ai, evidence, final_review, hims, release
@@ -120,14 +119,8 @@ def extract(payload, suffix, scrubber, language, *, private_dir=None):
         if not private_dir.is_dir() or (os.name == "posix" and
                 (private_dir.stat().st_mode & 0o077 or private_dir.stat().st_uid != os.getuid())):
             raise InputProblem("Use a private directory owned by your account with owner-only access.")
-    if suffix == ".txt":
-        # Pasted notes and plain text need no temporary source file.
-        return inspect_rows([{"text": payload.decode("utf-8-sig")}], scrubber)
-    with tempfile.TemporaryDirectory(prefix="wardnote-", dir=private_dir) as temporary:
-        # Never use client-supplied paths or filenames on the server.
-        file = Path(temporary) / ("document" + suffix)
-        file.write_bytes(payload)
-        return inspect_rows(records(file, language), scrubber)
+    # There is no disk fallback, including on damaged input or OCR failure.
+    return inspect_rows(read_records(payload, suffix, language, private_dir=private_dir), scrubber)
 
 
 def inspect_rows(rows, scrubber):
@@ -400,7 +393,8 @@ class Handler(BaseHTTPRequestHandler):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--private-dir", type=Path, help="existing private, encrypted, non-syncing folder for temporary imports")
+    parser.add_argument("--private-dir", type=Path,
+                        help="existing protected folder for the OCR process's temporary environment")
     parser.add_argument("--hospital-mode", action="store_true",
                         help="disable external AI and copying and confirm protected downloads")
     parser.add_argument("--no-clipboard", action="store_true", help="disable built-in copy and manual chat sharing")
@@ -429,7 +423,7 @@ def main(argv=None):
         parser.exit(2, f"Could not start the review interface. {exc}\n")
     with server:
         if args.hospital_mode:
-            print("Hospital mode. External AI and clipboard copying are disabled. "
+            print("Hospital mode. Imports use memory. External AI and clipboard copying are disabled. "
                   "Set your browser download location to protected storage. Files remain after clearing.")
         print(f"Wardnote is ready at http://127.0.0.1:{server.server_port}   (Ctrl+C to stop)", flush=True)
         try:

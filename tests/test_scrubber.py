@@ -126,7 +126,7 @@ def test_pdf_permanent_and_visible(tmp_path):
         doc.save(inp)
     out = tmp_path/"out"
     batch_scrub.main([str(inp), str(out), "--redact-pdf"])
-    result = next(out.glob("*.pdf"))
+    result = out / "unreviewed-pdfs/UNREVIEWED-000001.pdf"
     with pymupdf.open(result) as doc:
         assert not doc.embfile_names() and not doc.metadata["author"]
         assert not doc[0].search_for("Fiction Person")

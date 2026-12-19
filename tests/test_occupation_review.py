@@ -151,7 +151,7 @@ def test_occupation_blackout_covers_glyphs_and_preserves_clinical_dose(tmp_path,
     monkeypatch.setattr("builtins.input", lambda _: "MASK")
     folder = tmp_path / "output"
     batch_scrub.main([str(source), str(folder), "--resolve", "--redact-pdf"])
-    with pymupdf.open(folder / "review-000001.pdf") as redacted:
+    with pymupdf.open(folder / "unreviewed-pdfs/UNREVIEWED-000001.pdf") as redacted:
         page = redacted[0]
         assert max(page.get_pixmap(clip=job + (2, 2, -2, -2)).samples) < 20
         assert min(page.get_pixmap(clip=dose).samples) < 100

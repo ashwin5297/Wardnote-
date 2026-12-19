@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "Please cite Wardnote and the version you evaluated when reporting research results."
+type: software
+title: "Wardnote — Offline clinical note de-identification and privacy review"
+authors:
+  - name: Wardnote contributors
+version: "0.10.2"
+repository-code: "https://github.com/ashwin5297/Wardnote-"
+license: Apache-2.0
+abstract: >-
+  Wardnote helps healthcare teams check clinical notes for identifiers and
+  compare proposed redactions with the source on a local computer.
+  Reviewers can approve quotations for medication research and conversational
+  datasets for training medical language models.
+keywords:
+  - health care
+  - healthcare AI
+  - patient privacy
+  - clinical natural language processing
+  - de-identification
+  - protected health information
+  - electronic health records
+  - health informatics
+  - medical OCR
+  - pharmacovigilance
+  - FHIR
+  - HL7
+  - MedGemma

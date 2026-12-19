@@ -46,7 +46,7 @@ BIRTH_LABEL = (r"(?:DOB|D\.O\.B\.?|birth date|date of birth|जन्म ति�
 ADDRESS_LABEL = (r"(?:address|residence|पता|पत्ता|முகவரி|village|taluka|ward|street|city|district|गाँव|गांव|"
                  r"dirección|domicilio|adresse|地址|住址|住所|العنوان|ঠিকানা|endereço|alamat|پتہ|پتا)")
 PERSON_LABEL = (r"(?:patient(?:['’]s)?(?:[ \t]+name)?|name|नाम|(?:रोगी|मरीज|मरीज़) का नाम|"
-                r"रुग्णाचे नाव|நோயாளியின் பெயர்|nombre del paciente|nome do paciente|nom du patient|"
+               r"रुग्णाचे नाव|नाव|நோயாளியின் பெயர்|nombre del paciente|nome do paciente|nom du patient|"
                 r"Patientenname|jina la mgonjwa|nama pasien|اسم المريض|اسم المريضة|الاسم|الإسم|患者姓名|患者氏名|姓名|"
                 r"রোগীর নাম|مریض کا نام|مریضہ کا نام|nombre completo|nom et prénom|nome completo)")
 RELATIVE_LABEL = (r"(?:(?:father|mother|parent|emergency contact|guardian|spouse|attendant|doctor|consultant|"
@@ -61,7 +61,7 @@ PRIVATE_LABEL = "(?:" + "|".join((
     PERSON_LABEL, RELATIVE_LABEL, occupations.LABEL, OTHER_ID_LABEL, r"(?:aadhaar|aadhar|abha|pan)(?: (?:id|number|no\.?))?",
 )) + ")"
 COLUMN = (r"(?:" + PRIVATE_LABEL + r"|" + occupations.AGE_LABEL + r"|gender|sex|dose|treatment|admission|rx|plan|bp|blood pressure|"
-          r"药物|藥物|剂量|劑量|诊断|药名|दवा|खुराक|निदान|medicamento|dosis|diagnóstico|الدواء|الجرعة|التشخيص|"
+          r"药物|藥物|剂量|劑量|诊断|药名|दवा|औषध|खुराक|निदान|medicamento|dosis|diagnóstico|الدواء|الجرعة|التشخيص|"
           r"médicament|posologie|diagnostic|ওষুধ|মাত্রা|রোগ নির্ণয়|obat|dosis|diagnosis|دوا|خوراک|تشخیص|"
           r"pulse|weight|height|spo2|hr|rr|temperature|glucose|platelets?|hba1c|state|history|"
           r"clinical course|follow[ -]up|allergies|discharge plan|" + CLINICAL_TERMS + r"(?: +name)?) *[:：=#]")
@@ -305,7 +305,7 @@ def local_analyzer(model, places):
 
 CLINICAL_UNIT = re.compile(
     r"^(?:[.,]\d+)?\s*(?:mg|g|kg|mcg|[µμ]g|ml|mmol|units?|iu|days?|weeks?|"
-    r"months?|years?|hours?|mg/dl|cells?|bpm|mmhg|ملغ|مليغرام|मिलीग्राम|মিলিগ্রাম|ملی گرام)\b|^%|^\s*毫克", re.I)
+    r"months?|years?|hours?|mg/dl|cells?|bpm|mmhg|ملغ|مليغرام|मिलीग्राम|मिलिग्रॅम|মিলিগ্রাম|ملی گرام)\b|^%|^\s*毫克", re.I)
 CLINICAL_NUMBER = re.compile(r"\d+(?:[.,/]\d+)?")
 PHONE_SUFFIX = re.compile(r"[ \t]+(\d+(?:\.\d+)?)$")
 

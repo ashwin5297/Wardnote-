@@ -1,6 +1,8 @@
 """Prepare private review artifacts from one file or one directory."""
 import argparse
 import csv
+import io
+import os
 import secrets
 from pathlib import Path
 import shutil
@@ -14,20 +16,35 @@ from src.scrubber import (DEFAULT_BLOCKLIST, InputProblem, Scrubber, check_ocr_c
                           load_blocklist, local_analyzer, matching_terms)
 
 EXTENSIONS = {".txt", ".csv", ".jsonl", ".json", ".hl7", ".pdf", ".png", ".jpg", ".jpeg"}
+PREVIEWS = "unreviewed-pdfs"
+
+
+def preview_path(folder, number):
+    return folder / PREVIEWS / f"UNREVIEWED-{number:06}.pdf"
 
 
 def records(path, ocr_language):
-    suffix = path.suffix.lower()
+    """Stream terminal input directly from its existing source path."""
+    yield from read_records(path, path.suffix.lower(), ocr_language)
+
+
+def read_records(source, suffix, ocr_language, *, private_dir=None):
+    """Parse a local Path or uploaded bytes without materializing a second source file."""
+    uploaded = isinstance(source, bytes)
+    if suffix not in EXTENSIONS:
+        raise InputProblem("Unsupported document type.")
     if suffix == ".txt":
-        yield {"text": path.read_text(encoding="utf-8-sig")}
-    elif suffix == ".json":
-        with path.open("rb") as stream:
-            yield hims.fhir_row(hims.fhir_json(stream.read(hims.MAX_BYTES + 1)))
-    elif suffix == ".hl7":
-        with path.open("rb") as stream:
-            yield from hl7.rows(stream.read(hims.MAX_BYTES + 1))
+        yield {"text": source.decode("utf-8-sig") if uploaded else source.read_text(encoding="utf-8-sig")}
+    elif suffix in {".json", ".hl7"}:
+        with (io.BytesIO(source) if uploaded else source.open("rb")) as stream:
+            raw = stream.read(hims.MAX_BYTES + 1)
+        if suffix == ".json":
+            yield hims.fhir_row(hims.fhir_json(raw))
+        else:
+            yield from hl7.rows(raw)
     elif suffix in {".csv", ".jsonl"}:
-        with path.open(encoding="utf-8-sig", newline="") as stream:
+        with (io.StringIO(source.decode("utf-8-sig"), newline="") if uploaded
+              else source.open(encoding="utf-8-sig", newline="")) as stream:
             if suffix == ".csv":
                 reader = csv.DictReader(stream, strict=True)
                 if not reader.fieldnames or "text" not in reader.fieldnames or len(set(reader.fieldnames)) != len(reader.fieldnames):
@@ -51,15 +68,24 @@ def records(path, ocr_language):
                 yield record
     elif suffix == ".pdf":
         import pymupdf
-        with pymupdf.open(path) as doc:
-            if doc.needs_pass or not 1 <= len(doc) <= 250:
+        with (pymupdf.open(stream=source, filetype="pdf") if uploaded else pymupdf.open(source)) as doc:
+            if not doc.is_pdf or doc.needs_pass or not 1 <= len(doc) <= 250:
                 raise InputProblem("Choose an unlocked PDF with 1–250 pages.")
             pages = [page.get_text() for page in doc]
             if any(not page.strip() for page in pages):
                 raise InputProblem("PDF has an image-only page. Supply individual OCR images.")
             yield {"text": "\n".join(pages)}
     else:
-        result = subprocess.run(["tesseract", str(path.resolve()), "stdout", "-l", ocr_language],
+        # Tesseract can also accept a list of filenames. Only pipe image payloads.
+        if uploaded and not source.startswith(b"\x89PNG\r\n\x1a\n" if suffix == ".png" else b"\xff\xd8\xff"):
+            raise InputProblem("Choose a valid PNG or JPEG scan.")
+        env = None
+        if private_dir is not None:
+            root = str(private_dir.resolve())
+            env = dict(os.environ, TMPDIR=root, TMP=root, TEMP=root)
+        result = subprocess.run(["tesseract", "stdin" if uploaded else str(source.resolve()),
+                                 "stdout", "-l", ocr_language],
+                                input=source if uploaded else None, env=env,
                                 capture_output=True, check=True, timeout=180)
         if b"Failed loading language" in getattr(result, "stderr", b""):
             raise InputProblem("Install all selected Tesseract language packs locally before importing.")
@@ -115,16 +141,22 @@ def run(args):
     files = input_files(args.input)
     print("Private staging only. Use encrypted storage outside cloud sync. "
           "Unreviewed text, audit files and any PDFs remain until you remove them.")
+    if args.redact_pdf:
+        print("UNREVIEWED PDF previews only. Do not release them. Later text edits and approvals "
+              "do not change the PDF. Keep the entire staging directory private.")
     args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
     audit = Audit()
     try:
         with (args.output / "candidates.jsonl").open("x", encoding="utf-8") as out:
             for path in files:
                 if path.suffix.lower() == ".pdf" and args.redact_pdf:
-                    from src.pdf_redactor import reviewed_pdf
+                    from src.pdf_redactor import write_preview
                     number = audit.rows["seen"] + 1
-                    raw, review = reviewed_pdf(path, args.output / f"review-{number:06}.pdf",
-                                               lambda row: prepare_record(row, scrubber, number, args.resolve))
+                    preview = preview_path(args.output, number)
+                    preview.parent.mkdir(mode=0o700, exist_ok=True)
+                    raw, review = write_preview(path, preview,
+                                                lambda row: prepare_record(row, scrubber, number, args.resolve))
+                    preview.chmod(0o600)
                     save(args.output, out, audit, {"text": raw}, review, blackout=True)
                 else:
                     for row in records(path, args.ocr_language):
@@ -134,7 +166,8 @@ def run(args):
             raise InputProblem("No clinical records found.")
         audit.write(args.output / "deid_audit_report.json")
         for artifact in args.output.iterdir():
-            artifact.chmod(0o600)
+            if artifact.is_file():
+                artifact.chmod(0o600)
     except BaseException:
         shutil.rmtree(args.output)
         raise
@@ -149,14 +182,16 @@ def save(folder, out, audit, row, review, blackout=False):
     reason = quality_issue(raw) or quality_issue(clean)
     if reason:
         audit.rows["skipped_" + reason] += 1
-        (folder / f"review-{number:06}.pdf").unlink(missing_ok=True)
+        if blackout:
+            preview_path(folder, number).unlink(missing_ok=True)
         return
     (folder / f"review-{number:06}.txt").write_text(clean.strip() + "\n", encoding="utf-8")
     write_row(out, release.unreviewed(clean))
     ranges = review.trimmed_ranges()
     salt = secrets.token_hex(16)
     audit.verified_rows.append(dict(row=number, ranges=ranges,
-                                    salt=salt, source_digest=release.source_digest(row, salt), blackout=blackout,
+                                    salt=salt, source_digest=release.source_digest(row, salt),
+                                    pdf_preview="unreviewed" if blackout else None,
                                     fingerprint=release.fingerprint(clean.strip(), ranges),
                                     decisions=[q["decision"] for q in review.questions]))
     audit.rows["candidates"] += 1
@@ -168,7 +203,8 @@ def main(argv=None):
     parser.add_argument("output", type=Path, help="new private directory")
     parser.add_argument("--surrogates", action="store_true")
     parser.add_argument("--shift-dates", action="store_true")
-    parser.add_argument("--redact-pdf", action="store_true")
+    parser.add_argument("--redact-pdf", action="store_true",
+                        help="create private UNREVIEWED blackout previews only, excluded from release")
     parser.add_argument("--resolve", action="store_true", help="resolve ambiguous spans in this private terminal")
     parser.add_argument("--key-file", type=Path)
     parser.add_argument("--spacy-model", help="installed English spaCy model for Presidio")
