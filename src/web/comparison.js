@@ -13,16 +13,24 @@
   let saving = false;
 
   const language = $("review-language");
-  const labels = () => sessionPolicy.languages[language.value];
 
   function setLanguage() {
-    const words = labels();
+    const words = reviewLabels();
     const localize = (element, text) => {
       element.textContent = text;
       element.lang = language.value;
       element.dir = words.dir;
     };
     localize($("compare-title"), words.compare);
+    const decision = words.decisions;
+    localize($("resolve-title"), decision.resolve);
+    localize(document.querySelector("#resolve-dialog .support"), decision.help);
+    localize(document.querySelector("#resolve-dialog .dialog-actions .dismiss"), decision.cancel);
+    localize($("resolve-apply"), decision.apply);
+    for (const element of [status, cues, $("resolve-items"), $("approve"), $("resolve-open")]) {
+      element.lang = language.value;
+      element.dir = words.dir;
+    }
     localize($("detail-phrase-label"), words.phrase);
     localize($("detail-replace-label"), words.replace);
     localize($("detail-next"), words.next_match);
@@ -76,7 +84,10 @@
     $("hospital-banner").hidden = !policy.hospital_mode;
     sessionPolicy = policy;
     setLanguage();
-    language.onchange = setLanguage;
+    language.onchange = () => {
+      setLanguage();
+      if (current()) renderReader(current());
+    };
     language.disabled = ocr.disabled = false;
     if (current()) render();
   }
@@ -114,8 +125,8 @@
     const multiple = found && (note.indexOf(text) !== position || note.indexOf(text, position + 1) >= 0);
     $("detail-next").hidden = !multiple;
     $("compare-error").textContent = "";
-    status.textContent = !text ? "" : !found ? "No exact match in this version." : multiple
-      ? "Only the highlighted occurrence will change. Check every match." : "One match in the proposed output.";
+    const messages = reviewLabels().decisions;
+    status.textContent = !text ? "" : !found ? messages.missing : multiple ? messages.multiple : messages.single;
     if (highlight) {
       if (found) {
         const mark = el("mark", "", text);
@@ -144,7 +155,7 @@
     const {row} = review;
     $("compare-source").textContent = row.parts.map(([a, b]) => a + b).join("") + row.tail;
     output.textContent = row.clean;
-    cues.replaceChildren("Check nearby details ");
+    cues.replaceChildren(reviewLabels().decisions.nearby);
     cues.hidden = !row.place_cues.length;
     for (const word of row.place_cues) {
       const button = el("button", "link-button", word);
@@ -173,7 +184,7 @@
     review = {doc, row: doc.row, task};
     $("compare-task").textContent = taskNames[task] + " · Unreviewed";
     dialog.showModal();
-    showVersion(labels().hint);
+    showVersion(reviewLabels().hint);
   };
   dialog.addEventListener("close", () => {
     if (dialog.open) return;
@@ -202,7 +213,7 @@
       doc.approvals = {};
       view = "clean";
       render();
-      showVersion(labels().recheck);
+      showVersion(reviewLabels().recheck);
     } catch (error) {
       if (active(request)) $("compare-error").textContent = error.message;
     } finally {
@@ -218,7 +229,7 @@
     if (confirm.disabled) return;
     lock(true);
     try {
-      const risk_checks = Object.fromEntries(Object.keys(labels().checks).map(key =>
+      const risk_checks = Object.fromEntries(Object.keys(reviewLabels().checks).map(key =>
         [key, $("risk-" + key).checked]));
       const response = await fetch("/api/review/compare", {
         method: "POST",

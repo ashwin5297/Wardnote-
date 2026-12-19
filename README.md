@@ -1,26 +1,18 @@
-# Wardnote · Clinical text de-identification
+# Wardnote · Offline clinical note de-identification
 
-Wardnote is an open-source Python tool for finding and redacting protected health information (PHI) in clinical notes. Hospital teams can compare each note with its source on a laptop, then export approved medication evidence for research or training data for medical language models such as MedGemma.
+**[English](docs/languages/en.md) · [中文（简体）](docs/languages/zh.md) · [हिन्दी](docs/languages/hi.md) · [Español](docs/languages/es.md) · [العربية](docs/languages/ar.md) · [Français](docs/languages/fr.md) · [বাংলা](docs/languages/bn.md) · [Português](docs/languages/pt.md) · [Bahasa Indonesia](docs/languages/id.md) · [اردو](docs/languages/ur.md)**
 
-**[See example results](docs/clinical-examples.md)** · [Download ZIP](https://github.com/ashwin5297/Wardnote-/archive/refs/heads/main.zip) · [Quick start](#quick-start) · [User guide](docs/user-guide.md)
+Wardnote helps hospital teams find and redact protected health information (PHI) on a laptop. Review the source and proposed note side by side, then export approved medication evidence for research or conversational JSONL for MedGemma training.
 
-**Review offline after setup.** No GPU, API key or paid AI subscription is required. Every record starts unreviewed. Automated detection can miss identifiers, so [check the safeguards](#before-using-real-data) before working with patient records.
+**[Download ZIP](https://github.com/ashwin5297/Wardnote-/archive/refs/heads/main.zip)** · [Install on your laptop](#quick-start) · [Try a synthetic note](#try-a-review) · [User guide](docs/user-guide.md)
 
-[![Synthetic release checks](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml) · [Python 3.10+](#quick-start) · [Apache 2.0](LICENSE)
+[![Wardnote before and after review. A fictional patient name and hospital number 500 are masked. Metformin 500 mg remains.](docs/images/wardnote-demo.png)](#try-a-review)
 
-## What Wardnote keeps and masks
+**Why does one 500 disappear?** The first identifies the patient. The second is a dose. Wardnote pauses for a reviewer to confirm the dose before the record can be approved. A rare job and a nearby landmark can still identify someone. [See the final review in ten languages](#illustrated-guides).
 
-In this synthetic example, `500` appears twice. After a reviewer confirms the dose, the chart number is masked and the prescription stays readable.
+[![Synthetic release checks](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml) · [Python 3.10+](#quick-start) · [Apache 2.0](LICENSE) · [Release notes](docs/release-0.10.1.md)
 
-| Original | After review |
-| --- | --- |
-| Name: Fiction Example | Name: `<PERSON>` |
-| UHID: 500 | UHID: `<UHID>` |
-| metformin 500 mg | metformin 500 mg |
-
-[Try this example](#try-a-review) or [see the medication evidence and MedGemma exports](docs/clinical-examples.md).
-
-![Wardnote showing a synthetic discharge summary with the patient name, hospital ID, dates and facility masked while the dose and clinical course remain visible](docs/wardnote-review.png)
+**Review offline after setup.** No GPU, API key or paid AI subscription is required. Every record starts unreviewed. Automated detection can miss identifiers. [Check the safeguards](#before-using-real-data) before working with patient records.
 
 ## Find your workflow
 
@@ -39,7 +31,7 @@ Use Python 3.10 or newer on a laptop. [Download and extract the ZIP](https://git
 py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe check_offline.py
-.\.venv\Scripts\python.exe app.py ui
+.\.venv\Scripts\python.exe app.py ui --hospital-mode
 ```
 
 **macOS or Linux**
@@ -48,12 +40,12 @@ py -3 -m venv .venv
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python check_offline.py
-.venv/bin/python app.py ui
+.venv/bin/python app.py ui --hospital-mode
 ```
 
 Open [http://127.0.0.1:8765](http://127.0.0.1:8765) on the same laptop. Start with the three synthetic examples. Keep the terminal open while you work. Press **Ctrl+C** to stop the server.
 
-**On a hospital workstation**, add `--hospital-mode` to the last command, for example `python app.py ui --hospital-mode` in an active virtual environment. Look for the **Hospital mode** banner. This disables external AI and built-in copying. Set the browser to ask where to save files. [Hospital mode and protected downloads](docs/user-guide.md#hospital-mode)
+**Check the Hospital mode banner.** The commands above disable external AI and built-in copying. Choose an encrypted download folder outside cloud sync. [Hospital mode and protected downloads](docs/user-guide.md#hospital-mode)
 
 **Choose a final review language.** English, Mandarin Chinese (Simplified), Hindi, Spanish, Modern Standard Arabic, French, Bengali, Portuguese, Indonesian and Urdu are available for the risk checks, replacement choices and approval statements. The note stays in the source language unless you change a phrase. [Language settings and offline OCR](docs/user-guide.md#choose-a-language) · [Ten synthetic forms](examples/synthetic-languages.jsonl)
 
@@ -85,6 +77,27 @@ What if the patient’s hospital ID and the dose of a medicine are both `500`? W
 
 **A nearby landmark can still identify someone.** In the first [synthetic hospital example](examples/synthetic-hospital.jsonl), the age and job are masked but the ferry stop still gives away a small community. [See how to generalize that phrase](docs/user-guide.md#review-combinations-of-details) while keeping the dose and 48-hour follow-up.
 
+## Illustrated guides
+
+Each guide includes setup steps, a fictional note you can paste into Wardnote, and a screenshot in that language. In the example below, the patient’s job has been removed. The route to the ferry is still visible. The reviewer has selected it for redaction.
+
+[![English final comparison screen. The route to the ferry is selected for removal. The 500 mg dose, absence of vomiting and 48-hour follow-up remain visible.](docs/images/review-en.png)](docs/languages/en.md)
+
+| Open a walkthrough | What to check |
+| --- | --- |
+| [English](docs/languages/en.md) | Remove the ferry route and keep the 48-hour follow-up. |
+| [中文（简体）](docs/languages/zh.md) | 遮盖渡口信息，保留药物剂量和复诊时间。 |
+| [हिन्दी](docs/languages/hi.md) | गाँव के पुल का ज़िक्र हटाएँ और दवा की खुराक बचाएँ। |
+| [Español](docs/languages/es.md) | Oculte el puente de la aldea y conserve la dosis. |
+| [العربية](docs/languages/ar.md) | احجب وصف جسر القرية واحتفظ بالجرعة وموعد المراجعة. |
+| [Français](docs/languages/fr.md) | Masquez le pont du hameau et gardez le délai de suivi. |
+| [বাংলা](docs/languages/bn.md) | গ্রামের সেতুর উল্লেখ সরিয়ে ওষুধের মাত্রা ঠিক রাখুন। |
+| [Português](docs/languages/pt.md) | Oculte a ponte e mantenha o retorno em 48 horas. |
+| [Bahasa Indonesia](docs/languages/id.md) | Samarkan rute desa dan pertahankan dosis obat. |
+| [اردو](docs/languages/ur.md) | گاؤں کے پل کا ذکر ہٹائیں اور دوا کی خوراک برقرار رکھیں۔ |
+
+The review language changes the privacy questions, choices and confirmations. Some menus and errors remain in English. Wardnote does not translate the clinical note. [Language settings and Tesseract OCR packs](docs/user-guide.md#choose-a-language)
+
 ## Choose an output
 
 | Purpose | What you review | Download |
@@ -109,9 +122,9 @@ Training files use a `conversations` array with `user` and `assistant` messages.
 
 Local file review works offline. A live FHIR lookup sends a request to your configured hospital server. The server may log the patient or document ID.
 
-**External AI is off by default.** Use **Review evidence** for local extraction. If your institution authorizes a destination, [enable it at startup](docs/user-guide.md#use-chatgpt-or-claude-for-clinical-extraction). After comparison and approval, **Share excerpts** lets you select complete passages, check the exact message and confirm the recipient. Nothing starts selected. Wardnote blocks whole-note sharing through this feature.
+**External AI is off by default.** Hospital mode rejects all external AI options. Use **Review evidence** for local extraction. If your institution authorizes a destination, [enable it at startup](docs/user-guide.md#use-chatgpt-or-claude-for-clinical-extraction). After comparison and approval, **Share excerpts** lets you select complete passages, check the exact message and confirm the recipient. Nothing starts selected. Wardnote blocks whole-note sharing through this feature.
 
-**Reduce local copies.** Launch with `python app.py ui --no-clipboard` to disable built-in copying and manual chat sharing. [Direct terminal review](docs/user-guide.md#review-without-a-staging-batch) skips unreviewed batch files.
+**Reduce local copies.** Hospital mode disables the built-in Copy button. In standard mode, `python app.py ui --no-clipboard` disables built-in copying and manual chat sharing. [Direct terminal review](docs/user-guide.md#review-without-a-staging-batch) skips unreviewed batch files.
 
 **Clearing the tab leaves other copies behind.** Protect clipboard history, downloads, terminal batches, backups and provider copies. Use private encrypted storage outside cloud sync. [Storage and cleanup](docs/user-guide.md#protect-local-copies)
 
@@ -120,13 +133,13 @@ Local file review works offline. A live FHIR lookup sends a request to your conf
 Automated checks can miss names, local spellings and rare combinations of clinical details. Treat source files, review folders and outputs as sensitive. Validate detection in each language and hospital template, review every release and obtain authorization for its specific use. Keep patient records, credentials and private blocklists out of GitHub, including issues and screenshots.
 
 - [Indian legal and ethics notes](docs/india-governance.md) · [Regional privacy coverage](docs/regional-hims.md#regional-privacy-coverage)
-- [Test the installation and 960 synthetic form layouts](docs/user-guide.md#run-the-tests) · [Check your own synthetic templates](docs/user-guide.md#test-local-templates) · [Version 0.10.0 changes](docs/release-0.10.md)
+- [Test the installation and 960 synthetic form layouts](docs/user-guide.md#run-the-tests) · [Check your own synthetic templates](docs/user-guide.md#test-local-templates) · [Version 0.10.1 changes](docs/release-0.10.1.md)
 
-**Upgrading from 0.9.1 or earlier?** Reimport the originals to run the updated checks. For staged review, prepare a fresh batch and supply `--source` with the original file or folder. [Try the synthetic example](docs/user-guide.md#try-it-with-the-synthetic-visits)
+**Upgrading from 0.10.0 or earlier?** Reimport the originals. Review previous outputs for split hospital IDs and doses that may have been masked next to phone numbers. For staged review, prepare a fresh batch and supply `--source` with the original file or folder. [Try the synthetic example](docs/user-guide.md#try-it-with-the-synthetic-visits)
 
 ## Share Wardnote or contribute
 
-To introduce Wardnote to a colleague, share the [illustrated overview](docs/wardnote-social.png) or [walk through two synthetic examples](docs/clinical-examples.md).
+Share a link to a [guide in your colleague’s language](#illustrated-guides), the [overview image](docs/wardnote-social.png) or [two worked examples of medication evidence and MedGemma output](docs/clinical-examples.md). All examples use invented records.
 
 Does your hospital use a different form layout or language? [Report a missed identifier or an incorrect redaction](https://github.com/ashwin5297/Wardnote-/issues/new) using a fully invented example. Include the language, what should be masked and which clinical details should remain. [Sample test cases](examples/synthetic-site.jsonl) show how to describe both. Never post patient data, hospital screenshots or credentials.
 

@@ -600,7 +600,7 @@ def test_ten_local_review_languages_and_image_ocr(monkeypatch):
     def image_import(payload, suffix, scrubber, language, **options):
         if suffix == ".png":
             selected.append(language)
-            return extract(b"The patient lives in the hamlet near the ferry. No rash. Review in 48 hours.",
+            return extract(b"MRN: DEMO-08 500 mg\nThe patient lives in the hamlet near the ferry. No rash. Review in 48 hours.",
                            ".txt", scrubber, language, **options)
         return extract(payload, suffix, scrubber, language, **options)
 
@@ -632,12 +632,30 @@ def test_ten_local_review_languages_and_image_ocr(monkeypatch):
             for code, pack in LANGUAGES.items():
                 loc("#review-language").select_option(code)
                 expect(loc("#hospital-title-policy")).to_have_text(pack["hospital"])
+                words = pack["decisions"]
+                expect(loc("#resolve-open")).to_have_text(words["resolve"])
+                loc("#resolve-open").click()
+                expect(loc("#resolve-title")).to_have_text(words["resolve"])
+                expect(loc("#resolve-items option[value=clinical]")).to_have_text(words["keep"])
+                expect(loc("#resolve-items option[value=mask]")).to_have_text(words["mask"])
+                assert loc("#resolve-dialog").evaluate("d => d.scrollWidth <= d.clientWidth"), code
+                if code == "en":
+                    loc("#resolve-items select").select_option("clinical")
+                    loc("#resolve-apply").click()
+                    expect(loc("#note")).to_contain_text("500 mg")
+                else:
+                    loc("#resolve-dialog .dismiss").last.click()
+                expect(loc("#approve")).to_contain_text(words["compare"])
                 loc("#approve").click()
                 expect(loc("#risk-checks")).to_have_attribute("dir", pack["dir"])
                 expect(loc(".risk-review h3")).to_have_text(pack["title"])
                 expect(loc("#risk-checks label")).to_have_text(list(pack["checks"].values()))
                 expect(loc("#compare-confirm")).to_be_disabled()
                 expect(loc("#compare-source")).to_contain_text("No rash.")
+                loc("#detail-text").fill("not in the note")
+                expect(loc("#detail-status")).to_have_text(words["missing"])
+                loc("#detail-text").fill("No rash.")
+                expect(loc("#detail-status")).to_have_text(words["single"])
                 assert loc("#compare-dialog").evaluate("d => d.scrollWidth <= d.clientWidth"), code
                 if code == "ar":
                     loc("#detail-text").fill("the hamlet near the ferry")

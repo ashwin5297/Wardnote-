@@ -27,7 +27,8 @@ async function revise(doc, terms, decisions = {}, edits = doc.row.edits) {
   let saving = false;
   $("resolve-open").onclick = () => {
     const doc = current();
-    if (!doc?.row.questions.length) return;
+    const words = reviewLabels()?.decisions;
+    if (!doc?.row.questions.length || !words) return;
     const update = () => {
       apply.disabled = saving || [...items.querySelectorAll("select")].some((s) => !s.value);
     };
@@ -38,10 +39,10 @@ async function revise(doc, terms, decisions = {}, edits = doc.row.edits) {
       context.append(q.before, el("mark", "", q.value), q.after);
       const select = el("select");
       select.dataset.position = q.id;
-      select.add(new Option("Choose a decision", ""));
-      select.add(new Option("Mask as private", "mask"));
+      select.add(new Option(words.choose, ""));
+      select.add(new Option(words.mask, "mask"));
       if (q.kind !== "OCCUPATION")
-        select.add(new Option("Keep as a clinical value", "clinical"));
+        select.add(new Option(words.keep, "clinical"));
       select.value = q.decision || "";
       select.onchange = update;
       label.append(el("b", "", categories[q.kind] || q.kind), context, select);

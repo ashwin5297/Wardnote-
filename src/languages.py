@@ -142,5 +142,64 @@ CONTROLS = {
                    "ہر کام کے لیے اس نسخے کو دوبارہ جانچیں۔", "فائلیں اور آڈٹ رپورٹیں براؤزر کے ڈاؤن لوڈ مقام پر محفوظ ہوتی ہیں۔ کلاؤڈ سنک کے بغیر محفوظ فولڈر منتخب کریں۔ سیشن صاف کرنے کے بعد بھی فائلیں محفوظ رہتی ہیں۔"),
 }
 
+
+def decisions(resolve, help_text, choose, mask, keep, apply, cancel, nearby, missing, single, multiple, compare, revoke):
+    return dict(resolve=resolve, help=help_text, choose=choose, mask=mask, keep=keep, apply=apply, cancel=cancel,
+                nearby=nearby, missing=missing, single=single, multiple=multiple, compare=compare, revoke=revoke)
+
+
+DECISIONS = {
+    "en": decisions(
+        "Resolve findings", "This view contains private source text. Mask occupations. Keep a value only if you can confirm its clinical meaning. If uncertain, leave the record blocked.",
+        "Choose a decision", "Mask as private", "Keep as a clinical value", "Apply decisions", "Cancel",
+        "Check nearby details", "No exact match in this version.", "One match in the proposed output.",
+        "Only this occurrence will change. Check every match.", "Compare & approve", "Undo approval"),
+    "zh": decisions(
+        "核查标记项", "此处显示保密原文。请遮盖职业。仅在确认临床含义后保留该值。如不确定，请保持记录锁定。",
+        "请选择", "遮盖隐私信息", "保留为临床数据", "应用选择", "取消",
+        "检查附近的细节", "未找到完全匹配项。", "拟导出文本中有一处匹配。", "仅更改这一处。请检查所有匹配项。", "对照并批准", "撤销批准"),
+    "hi": decisions(
+        "चिह्नित अंश जाँचें", "यहाँ गोपनीय मूल पाठ है। पेशा छिपाएँ। कोई मान तभी रखें जब उसका चिकित्सीय अर्थ पक्का हो। संदेह हो तो रिकॉर्ड रोके रखें।",
+        "निर्णय चुनें", "निजी जानकारी छिपाएँ", "चिकित्सीय मान के तौर पर रखें", "निर्णय लागू करें", "रद्द करें",
+        "आसपास के संकेत जाँचें", "इस संस्करण में सटीक मिलान नहीं मिला।", "प्रस्तावित पाठ में एक मिलान मिला।",
+        "केवल यही अंश बदलेगा। हर मिलान जाँचें।", "मिलान और मंज़ूरी", "मंज़ूरी वापस लें"),
+    "es": decisions(
+        "Revisar hallazgos", "Esta vista muestra el original confidencial. Oculte las profesiones. Conserve un dato solo si confirma su significado clínico. Ante la duda, deje el registro bloqueado.",
+        "Elija una opción", "Ocultar dato privado", "Conservar dato clínico", "Aplicar decisiones", "Cancelar",
+        "Revise los detalles cercanos", "No hay coincidencias exactas.", "Una coincidencia en el texto propuesto.",
+        "Solo cambiará esta aparición. Revise todas.", "Comparar y aprobar", "Revocar aprobación"),
+    "ar": decisions(
+        "مراجعة النتائج", "يعرض هذا القسم النص الأصلي السري. احجب المهن. احتفظ بالقيمة فقط عند التأكد من معناها الطبي. إذا شككت فاترك السجل محظورًا.",
+        "اختر قرارًا", "حجب معلومة خاصة", "الاحتفاظ بقيمة طبية", "تطبيق القرارات", "إلغاء",
+        "راجع التفاصيل القريبة", "لا يوجد تطابق تام.", "تطابق واحد في النص المقترح.",
+        "سيتغير هذا الموضع فقط. راجع جميع التطابقات.", "المقارنة والاعتماد", "إلغاء الاعتماد"),
+    "fr": decisions(
+        "Vérifier les alertes", "Cette vue contient le texte original confidentiel. Masquez les professions. Ne gardez une valeur que si son sens clinique est confirmé. En cas de doute, laissez le dossier bloqué.",
+        "Choisir une option", "Masquer la donnée privée", "Garder la valeur clinique", "Appliquer les choix", "Annuler",
+        "Vérifier les détails proches", "Aucune correspondance exacte.", "Une occurrence dans le texte proposé.",
+        "Seule cette occurrence changera. Vérifiez-les toutes.", "Comparer et approuver", "Retirer l’approbation"),
+    "bn": decisions(
+        "চিহ্নিত অংশ যাচাই করুন", "এখানে গোপনীয় মূল লেখা রয়েছে। পেশা আড়াল করুন। চিকিৎসাগত অর্থ নিশ্চিত হলেই তথ্য রাখুন। সন্দেহ থাকলে নথি আটকে রাখুন।",
+        "সিদ্ধান্ত বাছুন", "ব্যক্তিগত তথ্য আড়াল করুন", "চিকিৎসার তথ্য হিসেবে রাখুন", "সিদ্ধান্ত প্রয়োগ করুন", "বাতিল",
+        "কাছের তথ্য যাচাই করুন", "হুবহু মিল পাওয়া যায়নি।", "প্রস্তাবিত লেখায় একটি মিল পাওয়া গেছে।",
+        "শুধু এই অংশ বদলাবে। প্রতিটি মিল যাচাই করুন।", "মিলিয়ে অনুমোদন করুন", "অনুমোদন বাতিল করুন"),
+    "pt": decisions(
+        "Revisar alertas", "Esta tela contém o original confidencial. Oculte profissões. Mantenha um valor apenas se confirmar seu significado clínico. Em caso de dúvida, deixe o registro bloqueado.",
+        "Escolha uma opção", "Ocultar dado privado", "Manter valor clínico", "Aplicar decisões", "Cancelar",
+        "Verifique os detalhes próximos", "Nenhuma correspondência exata.", "Uma ocorrência no texto proposto.",
+        "Só esta ocorrência mudará. Verifique todas.", "Comparar e aprovar", "Revogar aprovação"),
+    "id": decisions(
+        "Tinjau temuan", "Tampilan ini memuat teks asli yang rahasia. Samarkan pekerjaan. Pertahankan nilai hanya jika makna klinisnya sudah dipastikan. Jika ragu, biarkan catatan diblokir.",
+        "Pilih tindakan", "Samarkan data pribadi", "Pertahankan nilai klinis", "Terapkan keputusan", "Batal",
+        "Periksa rincian di sekitar", "Tidak ada kecocokan persis.", "Satu kecocokan dalam teks usulan.",
+        "Hanya bagian ini yang berubah. Periksa semua kecocokan.", "Bandingkan dan setujui", "Batalkan persetujuan"),
+    "ur": decisions(
+        "نشان زدہ حصے جانچیں", "یہاں خفیہ اصل متن دکھایا گیا ہے۔ پیشے چھپائیں۔ صرف وہ قدر رکھیں جس کا طبی مطلب واضح ہو۔ شک ہو تو ریکارڈ روکے رکھیں۔",
+        "فیصلہ منتخب کریں", "نجی معلومات چھپائیں", "طبی قدر کے طور پر رکھیں", "فیصلے لاگو کریں", "منسوخ کریں",
+        "آس پاس کی تفصیلات جانچیں", "ہوبہو مماثلت نہیں ملی۔", "مجوزہ متن میں ایک جگہ یہ عبارت ملی۔",
+        "صرف یہ جگہ بدلے گی۔ ہر مماثلت جانچیں۔", "موازنہ اور منظوری", "منظوری واپس لیں"),
+}
+
 for code, pack in LANGUAGES.items():
     pack.update(CONTROLS[code])
+    pack["decisions"] = DECISIONS[code]

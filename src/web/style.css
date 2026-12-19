@@ -1377,6 +1377,7 @@ dialog::backdrop {
 #safety-message { flex: 1 1 200px; }
 #resolve-items label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin: 16px 0;
   padding: 14px;
@@ -1388,6 +1389,7 @@ dialog::backdrop {
 #resolve-items span { white-space: pre-wrap; }
 #resolve-items mark { background: #ffe2a9; padding: 2px; font-weight: 600; }
 #resolve-items select {
+  min-width: 0;
   background: var(--paper);
   color: var(--green);
   font: inherit;
@@ -1395,6 +1397,12 @@ dialog::backdrop {
   border-radius: 6px;
   padding: 8px;
   max-width: 100%;
+}
+#resolve-dialog .dialog-actions { flex-wrap: wrap; }
+#resolve-dialog .dialog-actions button, #resolve-open, #approve {
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 #hospital-banner {

@@ -4,7 +4,7 @@
 
 Run the commands in this guide from the project root, the folder containing `app.py`. Use Python 3.10 or newer. The examples assume an active virtual environment. If you followed the [quick start](../README.md#quick-start) without activating one, replace `python` with `.venv/bin/python` on macOS or Linux, or `.\.venv\Scripts\python.exe` on Windows.
 
-**Upgrading to 0.10.0** — Prepare a new folder from the originals and review each record again. Wardnote rejects batches from 0.9.1 and earlier. Review previous downloads, shared prompts and training datasets separately. [What changed](release-0.10.md)
+**Upgrading to 0.10.1** — Prepare a new folder from the originals and review each record again. Wardnote rejects staged batches from 0.10.0 and earlier. Review previous downloads, shared prompts and training datasets for split identifiers or lost doses. [What changed](release-0.10.1.md)
 
 ## Open the Wardnote review interface
 
@@ -44,6 +44,10 @@ A chart number can also appear as a dose or lab value. The review desk marks an 
 
 The local interface necessarily displays source identifiers during review. Keep it away from screen sharing and unapproved browser extensions. Wardnote cannot control operating system screenshots, browser selection or external clipboard tools.
 
+### Check split identifiers and adjacent doses
+
+A chart number can be split by spaces or copied with a nonbreaking hyphen. For example, check that `UHID: DEMO–8829` loses both the prefix and the digits. A matching number in another part of the record can be a clinical fact. If a number next to an ID or phone number could be a dose or interval, compare it with the source, including its unit. Decide on each occurrence separately. Leave the note blocked if the number is unclear. For OCR, check the original image too.
+
 ### Review age and occupation
 
 Try the invented note below with **Import documents → Paste text**.
@@ -61,7 +65,9 @@ The rules cover selected occupation labels, including `Occupation`, `Profession`
 
 ## Choose a language
 
-Use **Final review language** on the review desk. It changes the four risk prompts, choice of broader phrases, approval statements and hospital safety confirmations. Other controls, errors, extraction categories and training prompts are primarily in English. The app does not send text out for translation. Previously applied changes keep their original wording when you switch languages. Choose a replacement that fits the note, or mask the detail. Arabic and Urdu prompts use right-to-left text. Install appropriate system fonts if characters appear as empty squares.
+[Open an illustrated guide in your language](../README.md#illustrated-guides). Each guide uses a fictional record from the regression tests.
+
+Use **Final review language** on the review desk. It changes the decisions for ambiguous values, the four risk prompts, the choice of broader phrases, match feedback, approval statements and hospital safety confirmations. Other controls, errors, extraction categories and training prompts are primarily in English. The app does not send text out for translation. Previously applied changes keep their original wording when you switch languages. Choose a replacement that fits the note, or mask the detail. Arabic and Urdu prompts use right-to-left text. Install appropriate system fonts if characters appear as empty squares.
 
 The list follows the [2026 Ethnologue figures for total first- and second-language speakers](https://en.wikipedia.org/wiki/List_of_languages_by_total_number_of_speakers#Ethnologue_(2026)). Rankings differ by year and how languages are grouped. These are ten review options, not a limit on the scripts you can import.
 

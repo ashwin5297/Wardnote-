@@ -14,7 +14,8 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 from .json_input import read_json
 from . import evidence
-from .scrubber import InputProblem, literal, manual_spans, name_parts, possible_names
+from .scrubber import (InputProblem, identifier_literal, identifier_text, literal, manual_spans,
+                       name_parts, possible_names)
 
 SKILL = Path(__file__).with_name("wardnote-extract") / "SKILL.md"
 PHARMA_SKILL = Path(__file__).with_name("wardnote-pharma") / "SKILL.md"
@@ -87,12 +88,14 @@ def privacy_findings(note, known, scrubber, exempt=()):
     _, hits = scrubber.scrub(visible)
     spans = [(m.start, m.end, m.kind) for m in hits]
     spans.extend((*m.span(), "Possible name") for m in possible_names(visible))
+    number_view = identifier_text(visible)
     for kind, pattern in EXTRA:
-        for m in pattern.finditer(visible):
+        for m in pattern.finditer(number_view):
             spans.append((*m.span(m.lastindex or 0), kind))
     if not isinstance(known, list) or len(known) > 2000:
         raise InputProblem("Too many source identifiers for one check. Use a shorter record.")
     terms = set()
+    charts = set()
     manual = set()
     for item in known:
         if not isinstance(item, list) or len(item) != 2 or not all(isinstance(x, str) for x in item):
@@ -104,11 +107,16 @@ def privacy_findings(note, known, scrubber, exempt=()):
         if kind == "MANUAL":
             manual.add(value)
             continue
-        terms.add(value)
+        if kind == "UHID":
+            charts.add(value)
+            continue
+        terms.add(identifier_text(value))
         if kind == "PERSON":
             terms.update(name_parts(value))
     for term in terms:
-        spans.extend((*m.span(), "Source identifier") for m in literal(term).finditer(visible))
+        spans.extend((*m.span(), "Source identifier") for m in literal(term).finditer(number_view))
+    for chart in charts:
+        spans.extend((*m.span(), "Source identifier") for m in identifier_literal(chart).finditer(number_view))
     spans.extend((start, end, "Manual mask") for start, end in manual_spans(visible, manual))
     merged = []
     for start, end, kind in sorted(spans, key=lambda s: (s[0], -s[1])):

@@ -41,3 +41,8 @@
 !/.github/workflows/tests.yml
 !/check_offline.py
 !/check_forms.py
+!/docs/languages/
+!/docs/languages/*.md
+!/docs/images/
+!/docs/images/review-??.png
+!/docs/images/wardnote-demo.png

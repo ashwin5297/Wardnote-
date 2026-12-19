@@ -66,6 +66,7 @@ function color(kind) {
     : "c-other";
 }
 let sessionPolicy = null;
+const reviewLabels = () => sessionPolicy?.languages[$("review-language").value];
 let entries = [],
   clipboardEnabled = false,
   task = "notes",
@@ -237,7 +238,9 @@ function renderReader(doc) {
   $("safety").hidden = !r.blocked && !r.questions.length;
   $("safety").classList.toggle("blocked", r.blocked);
   $("resolve-open").hidden = !r.questions.length;
-  $("resolve-open").textContent = r.blocked ? "Resolve findings" : "Review decisions";
+  const decisions = reviewLabels()?.decisions;
+  $("resolve-open").disabled = !decisions;
+  $("resolve-open").textContent = decisions?.resolve || "Resolve findings";
   const reasons = Object.keys(r.residual);
   const pending = r.questions.filter((q) => !q.decision).length;
   $("safety-message").textContent = [
@@ -347,7 +350,7 @@ function renderReader(doc) {
   $("approve").className = $("evidence-open").hidden ? "primary" : "secondary";
   $("approve").replaceChildren(
     icon("check"),
-    document.createTextNode(doc.approved ? "Undo approval" : "Compare & approve"),
+    document.createTextNode(doc.approved ? decisions?.revoke || "Undo approval" : decisions?.compare || "Compare & approve"),
   );
 }
 function render() {

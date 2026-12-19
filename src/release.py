@@ -8,7 +8,7 @@ from .json_input import read_json
 from . import ai, final_review
 from .scrubber import InputProblem, scrub_record
 
-VERSION = 6
+VERSION = 7
 
 
 def unreviewed(note):

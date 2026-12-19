@@ -44,10 +44,10 @@ PHONE_LABEL = (r"(?:phone|mobile|contact|tel(?:ephone)?|मोबाइल|म�
 BIRTH_LABEL = (r"(?:DOB|D\.O\.B\.?|birth date|date of birth|जन्म तिथि|जन्मतारीख|fecha de nacimiento|date de naissance|出生日期|"
                r"تاريخ الميلاد|জন্ম তারিখ|জন্মতারিখ|data de nascimento|tanggal lahir|تاریخ پیدائش|تاریخِ پیدائش)")
 ADDRESS_LABEL = (r"(?:address|residence|पता|पत्ता|முகவரி|village|taluka|ward|street|city|district|गाँव|गांव|"
-                 r"dirección|domicilio|adresse|地址|住址|العنوان|ঠিকানা|endereço|alamat|پتہ|پتا)")
+                 r"dirección|domicilio|adresse|地址|住址|住所|العنوان|ঠিকানা|endereço|alamat|پتہ|پتا)")
 PERSON_LABEL = (r"(?:patient(?:['’]s)?(?:[ \t]+name)?|name|नाम|(?:रोगी|मरीज|मरीज़) का नाम|"
                 r"रुग्णाचे नाव|நோயாளியின் பெயர்|nombre del paciente|nome do paciente|nom du patient|"
-                r"Patientenname|jina la mgonjwa|nama pasien|اسم المريض|اسم المريضة|患者姓名|患者氏名|姓名|"
+                r"Patientenname|jina la mgonjwa|nama pasien|اسم المريض|اسم المريضة|الاسم|الإسم|患者姓名|患者氏名|姓名|"
                 r"রোগীর নাম|مریض کا نام|مریضہ کا نام|nombre completo|nom et prénom|nome completo)")
 RELATIVE_LABEL = (r"(?:(?:father|mother|parent|emergency contact|guardian|spouse|attendant|doctor|consultant|"
                   r"caregiver|डॉक्टर|अभिभावक)(?:['’]s)?(?:[ \t]+name)?|next of kin|पिता का नाम|पति का नाम|"
@@ -76,12 +76,33 @@ SEPARATOR = r"[ \t]*[:：=]" + AFTER_SEPARATOR
 FIELD_END = (r"(?=$|[\r\n;|\t]|(?:, *| +)" + COLUMN + r"|"
              r"(?<!\bDr)(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bSmt)(?<!\bShri)(?<!\bProf)(?<!\b[A-Z])\.[ ]+(?![ \d]))")
 VALUE = SEPARATOR + r"([^\r\n;|\t]+?)" + FIELD_END
+# Use a same-length search copy for identifiers only. Match offsets still index
+# the exact source, including PDF glyphs, clinical minus signs and original units.
+_ID_TRANSLATION = str.maketrans({
+    **dict.fromkeys("‐‑‒–—−﹣－", "-"),
+    **dict.fromkeys("\u00a0\u2007\u2009\u202f\u3000", " "),
+    "／": "/", "＃": "#", "＋": "+", "［": "[", "（": "(", "］": "]", "）": ")",
+})
+
+
+def identifier_text(text):
+    return text.translate(_ID_TRANSLATION)
+
+
+ID_PREFIX = r"[\u200e\u200f\u061c\u200b]*(?:[#\[(][ \t]*)?"
+# Python's \w excludes combining marks, including vowel signs and viramas.
+ID_WORD = r"\w[\w\u0300-\u036f\u064b-\u065f\u0900-\u094f\u0951-\u0963\u0981-\u09e3\u0b82-\u0bcd]*"
+ID_TOKEN = (ID_WORD + r"(?:(?:[./#\u200b\u00ad\u200e\u200f-]" + ID_WORD +
+            r")|(?:(?: {1,4}[-/#] {0,4}|[-/#] {1,4})(?=\d)" + ID_WORD + r"))*")
 CHART = (r"\b(?P<label>" + CHART_LABEL + r")"
          r"(?:[ \t]+(?:number|no\.?))?(?:[ \t]*[:：#=-]" + AFTER_SEPARATOR +
-         r"|[ \t]+)((?!(?:no|number)\b)\w(?:[\w/.-]*[\w/-])?)")
+         r"|[ \t]+)" + ID_PREFIX + r"((?!(?:no|number)\b)" + ID_TOKEN + r")")
+ID_CONTINUATION = re.compile(r" +((?=\d|[A-Z]{1,4}\d{2,})" + ID_TOKEN + r")")
+# Mask a damaged suffix in typed input. OCR still requires a fully legible token.
+ID_SUFFIX = re.compile(r"[^\w\s.,;|)\]。،؛]+" + ID_TOKEN)
 OCR_CHART = re.compile(r"\b" + CHART_LABEL + r"(?:[ \t]+(?:number|no\.?))?[ \t]*[:：#=]"
                        + AFTER_SEPARATOR + r"([^\s|,;]*)", re.I)
-VISIT = re.compile(r"\b" + VISIT_LABEL + SEPARATOR + r"(\w(?:[\w/.-]*[\w/-])?)", re.I)
+VISIT = re.compile(r"\b" + VISIT_LABEL + SEPARATOR + ID_PREFIX + "(" + ID_TOKEN + ")", re.I)
 NATIONAL = re.compile(FIELD_START + NATIONAL_LABEL + r"[ \t]*[:：=#]" + AFTER_SEPARATOR +
                       r"([^\r\n,;|\t]+?)(?=,|" + FIELD_END + r")", re.I | re.M)
 PATTERNS = [
@@ -105,6 +126,7 @@ PATTERNS = [
     ("PIN", r"(?<!\d)[1-9]\d{5}(?!\d)", .55),
 ]
 PATTERNS = [(k, re.compile(p, re.I | re.M), s) for k, p, s in PATTERNS]
+CALENDAR_DATES = tuple(p for k, p, _ in PATTERNS if k == "DATE")
 # Named fields such as these occur in both printed forms and OCR text.
 # Only the patient field supplies a UHID-based identity for pseudonymization.
 FIELD_NAME = re.compile(FIELD_START + PERSON_LABEL + VALUE, re.I | re.M)
@@ -165,8 +187,13 @@ if not DEFAULT_BLOCKLIST.is_file():
 
 def check_ocr_charts(text):
     """A partial match on a damaged first token could leave a chart suffix exposed."""
-    for field in OCR_CHART.finditer(text):
-        if not re.fullmatch(CHART, field[0].removesuffix("."), re.I):
+    for field in OCR_CHART.finditer(identifier_text(text)):
+        token = field[1].removesuffix(".")
+        closing = {"[": "]", "(": ")"}.get(token[:1])
+        complete = field[0].removesuffix(".")
+        if closing and token.endswith(closing):
+            complete = complete[:-1]
+        if (closing and not token.endswith(closing)) or not re.fullmatch(CHART, complete, re.I):
             raise InputProblem("Unreadable chart number. Verify the scanned page and import corrected text locally.")
 
 
@@ -184,6 +211,22 @@ def literal(value):
     return re.compile(r"(?<!\w)" + spellings(value) + r"(?!\w)", re.I)
 
 
+def identifier_literal(value):
+    """Allow layout changes in a known alphanumeric chart number."""
+    value = identifier_text(value)
+    if len(value) < 4 or not any(c.isalpha() for c in value) or not any(c.isdigit() for c in value):
+        return literal(value)
+    parts = re.split(r"( *[-/#] *| +)", value)
+    if len(parts) == 1 or not all(parts[::2]):
+        return literal(value)
+    pattern = spellings(parts[0])
+    for separator, part in zip(parts[1::2], parts[2::2]):
+        symbol = separator.strip()
+        pattern += r"(?: +| *- *)" if symbol in ("", "-") else " *" + re.escape(symbol) + " *"
+        pattern += spellings(part)
+    return re.compile(r"(?<!\w)" + pattern + r"(?!\w)", re.I)
+
+
 def name_parts(value):
     # Single initials and form labels are too ambiguous on their own.
     parts = set()
@@ -199,17 +242,21 @@ def name_parts(value):
 def matching_terms(text, terms):
     """Keep only the structured values actually repeated in the narrative."""
     found = set()
-    for kind, value in set(terms):
+    search = identifier_text(text)
+    for kind, value in {tuple(pair) for pair in terms}:
         value = value.strip()
         if not value:
             continue
         digits = re.sub(r"\D", "", value) if kind == "PHONE" else ""
         if 7 <= len(digits) <= 15:
             pattern = re.compile(r"(?<!\d)\+?" + r"[ \t().-]{0,3}".join(digits) + r"(?!\d)")
+        elif kind == "UHID":
+            pattern = identifier_literal(value)
         else:
-            pattern = literal(value)
-        for m in pattern.finditer(text):
-            found.add((kind, m[0]))
+            pattern = literal(identifier_text(value) if kind == "PHONE" else value)
+        haystack = search if kind in ("PHONE", "UHID") else text
+        for m in pattern.finditer(haystack):
+            found.add((kind, text[m.start():m.end()]))
     return sorted(found)
 
 
@@ -255,6 +302,21 @@ def local_analyzer(model, places):
     return AnalyzerEngine(nlp_engine=LocalEngine(), registry=registry)
 
 
+CLINICAL_UNIT = re.compile(
+    r"^(?:[.,]\d+)?\s*(?:mg|g|kg|mcg|[µμ]g|ml|mmol|units?|iu|days?|weeks?|"
+    r"months?|years?|hours?|mg/dl|cells?|bpm|mmhg|ملغ|مليغرام|मिलीग्राम|মিলিগ্রাম|ملی گرام)\b|^%|^\s*毫克", re.I)
+CLINICAL_NUMBER = re.compile(r"\d+(?:[.,/]\d+)?")
+PHONE_SUFFIX = re.compile(r"[ \t]+(\d+(?:\.\d+)?)$")
+
+
+def adjacent_measurement(search, start):
+    # Read the number independently of identifier punctuation, even for
+    # compact doses (500mg) or a slash outside the phone match (120/80).
+    number = CLINICAL_NUMBER.match(search, start)
+    if number and CLINICAL_UNIT.match(search[number.end():number.end()+32]):
+        return number
+
+
 def ambiguous(text, hit):
     """Only allow a clinical exception at a plausible clinical collision."""
     left = text[max(0, hit.start-48):hit.start]
@@ -264,9 +326,10 @@ def ambiguous(text, hit):
         return True
     if hit.kind == "PIN":
         return not re.search(r"\b(?:pin(?: code)?|postal(?: code)?|zip)[ :#=-]*$", left, re.I)
-    if hit.kind in ("UHID", "ADDRESS") and value.isdigit():
-        return bool(re.search(r"^(?:[.,]\d+)?\s*(?:mg|g|kg|mcg|[µμ]g|ml|mmol|units?|iu|days?|weeks?|"
-                              r"months?|years?|hours?|mg/dl|cells?|bpm|mmhg|ملغ|مليغرام|मिलीग्राम|মিলিগ্রাম|ملی گرام)\b|^%|^\s*毫克", right, re.I)
+    if hit.kind == "PHONE" and hit.score == .5:
+        return True
+    if hit.kind in ("UHID", "ADDRESS") and CLINICAL_NUMBER.fullmatch(value):
+        return bool(CLINICAL_UNIT.match(right)
                     or re.search(r"\b(?:platelets?|glucose|pulse|dose|wbc|count|hba1c|hr|bp|剂量|劑量|खुराक|"
                                  r"dosis|الجرعة|posologie|মাত্রা|خوراک)[ :：=]*$", left, re.I))
     if hit.kind == "PERSON" and hit.score == .5:
@@ -276,6 +339,23 @@ def ambiguous(text, hit):
     if hit.kind == "PERSON" and hit.score <= .65:
         return value.casefold() in {"pain", "rose", "may", "stable", "blood", "heart"}
     return False
+
+
+def chart_span(match, search, collisions):
+    """Include grouped digits, but require review of an adjacent dose or interval."""
+    start, end = match.span(match.lastindex)
+    while True:
+        while suffix := ID_SUFFIX.match(search, end):
+            end = suffix.end()
+        group = ID_CONTINUATION.match(search, end)
+        # Calendar dates need their own match for consistent date shifting.
+        if not group or any(pattern.match(search, group.start(1)) for pattern in CALENDAR_DATES):
+            break
+        if number := adjacent_measurement(search, group.start(1)):
+            collisions.append(Match(*number.span(), "UHID", .99))
+            break
+        end = group.end()
+    return start, end
 
 
 class Scrubber:
@@ -313,10 +393,14 @@ class Scrubber:
             names.add(patient_name)
         relatives = {m[1].strip() for m in relatives_found}
         matches.extend(Match(*field.span(1), "PERSON", .99) for field in relatives_found)
-        charts = {}
+        charts, ids, collisions = {}, set(), []
+        search = identifier_text(text)
         for kind, pattern, score in PATTERNS:
-            for match in pattern.finditer(text):
+            for match in pattern.finditer(search if kind in {"UHID", "PHONE", "ABHA", "AADHAAR"} else text):
+                start, end = match.span(match.lastindex or 0)
                 if kind == "UHID":
+                    start, end = chart_span(match, search, collisions)
+                    ids.add(search[start:end])
                     label = re.sub(r"[\s.]", "", match["label"].casefold())
                     if label in ("uh1d", "uhld"):
                         label = "uhid"
@@ -327,22 +411,40 @@ class Scrubber:
                     # Multiple visit numbers may occur in one chart. Repeated patient
                     # ID fields in any language must still identify one patient.
                     if not re.fullmatch(r"(?:ipd?|opd?|cr)(?:no|number)", label):
-                        value = normalize(match[match.lastindex])
+                        value = normalize(search[start:end])
                         if charts.setdefault(label, value) != value:
                             raise InputProblem("Conflicting patient IDs. Split records by patient before importing.")
-                matches.append(Match(*match.span(match.lastindex or 0), kind, score))
-        ids = {text[m.start:m.end] for m in matches if m.kind == "UHID"}
-        visits = {m[1] for m in VISIT.finditer(text)}
+                elif kind == "PHONE":
+                    # An adjacent dose may be swallowed by a permissive phone pattern.
+                    # Never offer a clinical exception for the phone prefix itself.
+                    suffix = PHONE_SUFFIX.search(search, start, end)
+                    if suffix and sum(c.isdigit() for c in search[start:suffix.start()]) >= 7:
+                        if number := adjacent_measurement(search, suffix.start(1)):
+                            collisions.append(Match(*number.span(), "PHONE", .5))
+                            end = suffix.start()
+                matches.append(Match(start, end, kind, score))
+        visits = set()
+        for visit in VISIT.finditer(search):
+            start, end = chart_span(visit, search, collisions)
+            visits.add(search[start:end])
+        # A potential dose is not an identity key and must never seed an alias.
+        matches.extend(collisions)
+        # If the reviewer masks one occurrence, a repeated dose still needs its
+        # own decision. Do not silently exempt another occurrence of the number.
+        for kind, value in {(m.kind, search[m.start:m.end]) for m in collisions}:
+            for repeated in re.finditer(r"(?<!\w)" + re.escape(value), search):
+                if CLINICAL_UNIT.match(search[repeated.end():repeated.end()+32]):
+                    matches.append(Match(*repeated.span(), kind, .5))
         national_ids = set()
         for field in NATIONAL.finditer(text):
             if field[1].strip():
                 national_ids.add(field[1].strip())
                 matches.append(Match(*field.span(1), "PRIVATE", .99))
         if patient_id:
-            ids.add(patient_id)
+            ids.add(identifier_text(patient_id))
         if len({normalize(i) for i in ids}) > 1 and (self.shift or self.surrogate):
             raise InputProblem("Conflicting patient IDs in one record.")
-        patient_id = patient_id or next(iter(sorted(ids)), "")
+        patient_id = identifier_text(patient_id) or next(iter(sorted(ids)), "")
         documented = {normalize(n) for n in names}
         canonical_name = patient_name or (next(iter(names)) if len(names) == 1 else "")
         partial_names = set()
@@ -353,7 +455,10 @@ class Scrubber:
                 partial_names.add(value)
             else:
                 # Additional chart numbers are masks, never longitudinal keys.
-                matches.extend(Match(*m.span(), kind, .99) for m in literal(value).finditer(text))
+                shadow = kind in ("UHID", "PHONE")
+                pattern = identifier_literal(value) if kind == "UHID" else literal(
+                    identifier_text(value) if shadow else value)
+                matches.extend(Match(*m.span(), kind, .99) for m in pattern.finditer(search if shadow else text))
         partial_names.update(part for name in names for part in name_parts(name))
         parts = partial_names | {part for name in relatives for part in name_parts(name)}
         for kind, patterns, score in [
@@ -361,13 +466,14 @@ class Scrubber:
             ("PERSON", [literal(n) for n in parts], .6),
             # A repeated number can instead be a dose. Treat it like other
             # secondary hospital identifiers so each such collision is reviewed.
-            ("UHID", [literal(i) for i in ids | visits if i], .99),
+            ("UHID", [identifier_literal(i) for i in ids | visits if i], .99),
             ("UHID", [literal(i) for i in national_ids if i.isdigit()], .95),
             ("PRIVATE", [literal(i) for i in national_ids if not i.isdigit()], .95),
             ("LOCATION", self.places, .9),
         ]:
             for pattern in patterns:
-                matches.extend(Match(*m.span(), kind, score) for m in pattern.finditer(text))
+                matches.extend(Match(*m.span(), kind, score) for m in pattern.finditer(
+                    search if kind == "UHID" else text))
         matches.extend(Match(start, end, "PRIVATE", 1.0) for start, end in manual_spans(text, manual_terms))
         matches.extend(Match(*m.span(1), "PERSON", .6) for m in TITLE.finditer(text))
         fields = OCCUPATION_FIELD.finditer(text)
