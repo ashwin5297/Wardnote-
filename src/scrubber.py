@@ -79,7 +79,8 @@ VALUE = SEPARATOR + r"([^\r\n;|\t]+?)" + FIELD_END
 # Use a same-length search copy for identifiers only. Match offsets still index
 # the exact source, including PDF glyphs, clinical minus signs and original units.
 _ID_TRANSLATION = str.maketrans({
-    **dict.fromkeys("‐‑‒–—−﹣－", "-"),
+    # A PDF with a missing dash glyph may extract a middle dot instead.
+    **dict.fromkeys("‐‑‒–—−﹣－·", "-"),
     **dict.fromkeys("\u00a0\u2007\u2009\u202f\u3000", " "),
     "／": "/", "＃": "#", "＋": "+", "［": "[", "（": "(", "］": "]", "）": ")",
 })
