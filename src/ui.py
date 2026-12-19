@@ -33,6 +33,12 @@ Facility: JJ Hospital
 Clinical course
 The patient presented with fever and fatigue for three days. The patient took paracetamol 500 mg orally for fever. No adverse reactions were reported. Symptoms improved during observation.
 
+Outside report: the referring clinic sent a treatment summary.
+Pending result: blood culture awaiting the final report.
+Amended report: the laboratory issued a correction to the urine microscopy report.
+Consult requested: outpatient respiratory review.
+Precautions: confirm isolation instructions with the receiving team.
+
 Discharge plan
 Discharged on 07/03/2025 in stable condition. Follow up in the outpatient clinic in one week.""",
     "Outpatient follow-up.txt": """Patient name: Meera Patil

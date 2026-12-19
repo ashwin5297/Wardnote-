@@ -175,7 +175,7 @@
   }
   $("approve").onclick = () => {
     const doc = current();
-    if (!sessionPolicy || !doc?.row.candidate) return;
+    if (!sessionPolicy || !doc?.row.candidate || doc.identityHold) return;
     if (doc.approved) {
       delete doc.approvals[task];
       render();

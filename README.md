@@ -10,7 +10,7 @@ Wardnote helps healthcare teams find and redact protected health information (PH
 
 **Why does one 500 disappear?** The first identifies the patient. The second is a dose. Wardnote pauses for a reviewer to confirm the dose before the record can be approved. A rare job and a nearby landmark can still identify someone. [See the final review in ten languages](#illustrated-guides).
 
-[![Synthetic release checks](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml) · [Python 3.10+](#quick-start) · [Apache 2.0](LICENSE) · [Version 0.10.2](docs/release-0.10.2.md) · [Cite Wardnote](CITATION.cff)
+[![Synthetic release checks](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml) · [Python 3.10+](#quick-start) · [Apache 2.0](LICENSE) · [Version 0.11.0](docs/clinical-workflows.md) · [Cite Wardnote](CITATION.cff)
 
 **PDF safety update** · Wardnote reads PDF uploads in memory. Approval covers the reviewed text only. [Blackout previews](docs/user-guide.md#permanent-pdf-blackout) can still show details removed during final review. Keep them private and out of every release.
 
@@ -18,6 +18,7 @@ Wardnote helps healthcare teams find and redact protected health information (PH
 
 ## Find your workflow
 
+- **Clinical teams** can [try ten local workflows](docs/clinical-workflows.md) to review pending results, handovers, medicines, observations, consults, specimen checks, discharge and infection precautions.
 - **Hospitals and health informatics teams** can [import electronic health records](docs/regional-hims.md) from supported FHIR R4 documents, HL7 v2 messages and CSV exports, or review notes from PDFs and scanned images.
 - **Teams in India** can check for Aadhaar, ABHA, PAN and hospital identifiers, then [test local names, scripts and ward templates](docs/user-guide.md#test-local-templates). [Try fictional Hindi, Marathi and mixed-script scans](docs/user-guide.md#try-the-ocr-examples).
 - **Pharmaceutical researchers** can [review medication evidence](docs/clinical-examples.md#medication-evidence) with the original wording about doses, adverse events and uncertainty.
@@ -50,6 +51,14 @@ Open [http://127.0.0.1:8765](http://127.0.0.1:8765) on the same laptop. Start wi
 **Check the Hospital mode banner.** The commands above disable external AI and built-in copying. Choose an encrypted download folder outside cloud sync. [Hospital mode and protected downloads](docs/user-guide.md#hospital-mode)
 
 **Choose a final review language.** English, Mandarin Chinese (Simplified), Hindi, Spanish, Modern Standard Arabic, French, Bengali, Portuguese, Indonesian and Urdu are available for the risk checks, replacement choices and approval statements. The note stays in the source language unless you change a phrase. [Language settings and offline OCR](docs/user-guide.md#choose-a-language) · [Ten synthetic forms](examples/synthetic-languages.jsonl)
+
+## Clinical workflows
+
+Open **Clinical workflows** and choose **Priority review** in the fictional example. The corrected lab report needs its own reviewer, next action and due time. See [how to try all ten workflows](docs/clinical-workflows.md).
+
+[![Wardnote’s synthetic shift workspace showing an amended report and a pending culture with links to the original lines.](docs/images/clinical-workflows.png)](docs/clinical-workflows.md)
+
+**Private, session-only worksheet.** Staff see original source text. Keep the hospital system current. Refreshing or closing the tab discards the work. Wardnote does not monitor patients, deliver alerts, place orders, update charts or send handovers. Use hospital escalation procedures immediately for urgent concerns. The workflow tab is in English. Test with fictional records before evaluating any clinical use.
 
 ## Try a review
 
@@ -135,7 +144,7 @@ Local file review works offline. A live FHIR lookup sends a request to your conf
 Automated checks can miss names, local spellings and rare combinations of clinical details. Treat source files, review folders and outputs as sensitive. Validate detection in each language and hospital template, review every release and obtain authorization for its specific use. Keep patient records, credentials and private blocklists out of GitHub, including issues and screenshots.
 
 - [Indian legal and ethics notes](docs/india-governance.md) · [Regional privacy coverage](docs/regional-hims.md#regional-privacy-coverage)
-- [Test the installation and 960 synthetic form layouts](docs/user-guide.md#run-the-tests) · [Check your own synthetic templates](docs/user-guide.md#test-local-templates) · [Version 0.10.2 changes](docs/release-0.10.2.md)
+- [Test the installation and 960 synthetic form layouts](docs/user-guide.md#run-the-tests) · [Check your own synthetic templates](docs/user-guide.md#test-local-templates) · [PDF safety update](docs/release-0.10.2.md)
 
 **Upgrading from 0.10.1 or earlier?** Treat all earlier blackout PDFs as unreviewed. Check for temporary upload files after any interrupted session and follow your hospital’s retention policy. Reimport originals into a fresh batch and supply `--source` during review. [Try the synthetic example](docs/user-guide.md#try-it-with-the-synthetic-visits)
 

@@ -4,7 +4,9 @@
 
 Run the commands in this guide from the project root, the folder containing `app.py`. Use Python 3.10 or newer. The examples assume an active virtual environment. If you followed the [quick start](../README.md#quick-start) without activating one, replace `python` with `.venv/bin/python` on macOS or Linux, or `.\.venv\Scripts\python.exe` on Windows.
 
-**Upgrading to 0.10.2** — Prepare a new folder from the originals and review each record again. Wardnote rejects staged batches from 0.10.1 and earlier. Treat all earlier PDFs as unreviewed, including when someone approved the corresponding text. [Upgrade and cleanup guidance](release-0.10.2.md)
+**Version 0.11.0** adds [Clinical workflows](clinical-workflows.md) alongside the review desk. Workflow entries stay in this browser tab. Keep authoritative records and handovers in the hospital system.
+
+**Upgrading from 0.10.1 or earlier** — Prepare a new folder from the originals and review each record again. Wardnote rejects staged batches from 0.10.1 and earlier. Treat all earlier PDFs as unreviewed, including when someone approved the corresponding text. [Upgrade and cleanup guidance](release-0.10.2.md)
 
 ## Open the Wardnote review interface
 

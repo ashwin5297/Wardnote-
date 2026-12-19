@@ -7,12 +7,15 @@
     <title>Wardnote · Document review</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/workflows.css" />
     <script defer src="/workspace.js"></script>
     <script defer src="/hims.js"></script>
     <script defer src="/evidence.js"></script>
     <script defer src="/ai.js"></script>
     <script defer src="/redactions.js"></script>
     <script defer src="/comparison.js"></script>
+    <script defer src="/clinical.js"></script>
+    <script defer src="/workflows.js"></script>
   </head>
   <body>
     <header class="mast">
@@ -24,6 +27,8 @@
         <nav aria-label="Workspace">
           <button id="review-nav" class="nav-link active">
             <i data-icon="layers"></i> Review desk</button
+          ><button id="flow-nav" class="nav-link">
+            <i data-icon="shift"></i> Clinical workflows</button
           ><button id="audit-nav" class="nav-link">
             <i data-icon="chart"></i> Audit report
           </button>
@@ -78,6 +83,7 @@
         </label>
       </div>
       <div id="feedback" class="feedback" role="status" hidden></div>
+      <section id="workflows" aria-label="Clinical workflows" hidden></section>
       <section id="desk" class="desk" aria-label="Document review desk">
         <aside class="queue panel">
           <div class="rail-head">
@@ -561,6 +567,7 @@
         </p>
       </div>
     </dialog>
+    <dialog id="flow-dialog" aria-labelledby="flow-heading"></dialog>
     <dialog id="clear-dialog" aria-labelledby="clear-title">
       <div class="modal-head">
         <h2 id="clear-title">Clear this session?</h2>
@@ -569,7 +576,7 @@
         </button>
       </div>
       <div class="modal-body">
-        <p>Remove open records, local edits, approvals and the unsaved audit from this tab.</p>
+        <p>Remove open records, local edits, approvals, workflow tasks, handovers and the unsaved audit from this tab. Record outstanding work in the hospital system first.</p>
         <p>Source files, downloads, saved audit reports, clipboard history, batch files, backups and copies already sent to a provider remain. Manage them separately under your hospital’s retention policy.</p>
         <div class="dialog-actions">
           <button class="secondary dismiss">Cancel</button

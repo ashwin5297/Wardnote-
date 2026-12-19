@@ -34,7 +34,8 @@ def main():
     from src.ui import ASSETS, inspect_record, revised_record
 
     require(all(name in ASSETS for name in ("/index.html", "/workspace.js", "/style.css", "/comparison.js",
-                                           "/evidence.js", "/redactions.js", "/fonts/dm-sans-400.ttf"))
+                                           "/evidence.js", "/redactions.js", "/clinical.js", "/workflows.js",
+                                           "/workflows.css", "/fonts/dm-sans-400.ttf"))
             and DEFAULT_BLOCKLIST.is_file(), "Local review interface and site terms are available")
     scrubber = Scrubber(load_blocklist(DEFAULT_BLOCKLIST))
     drug = "The patient took metformin 500 mg for diabetes."

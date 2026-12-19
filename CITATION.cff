@@ -4,7 +4,7 @@ type: software
 title: "Wardnote — Offline clinical note de-identification and privacy review"
 authors:
   - name: Wardnote contributors
-version: "0.10.2"
+version: "0.11.0"
 repository-code: "https://github.com/ashwin5297/Wardnote-"
 license: Apache-2.0
 abstract: >-
@@ -26,3 +26,6 @@ keywords:
   - FHIR
   - HL7
   - MedGemma
+  - clinical workflows
+  - medication reconciliation
+  - patient handover

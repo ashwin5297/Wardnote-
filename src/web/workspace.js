@@ -1,6 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const paths = {
+  shift: "M2 12h5l3-9 4 18 3-9h5",
   layers: "M3 7l9-5 9 5-9 5z M3 12l9 5 9-5 M3 17l9 5 9-5",
   chart: "M4 3v17h17 M8 16v-5 M13 16V7 M18 16v-8",
   help: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M9.5 9a2.5 2.5 0 1 1 3.8 2.1c-1 .6-1.3 1.2-1.3 2.4 M12 17h.01",
@@ -73,6 +74,7 @@ let entries = [],
   selected = 0,
   view = "clean",
   onAudit = false,
+  onFlows = false,
   busy = false,
   epoch = 0;
 const isSample = () => entries.length > 0 && entries[0].sample;
@@ -90,7 +92,7 @@ const taskDescriptions = {
   medications: "Pair each reviewed note with verified medication evidence for AI training.",
   pharma: "Export selected medication, safety and outcome quotations for research.",
 };
-const ready = (doc) => Boolean(doc.row.candidate && doc.approvals[task]?.approval && doc.approvals[task]?.row);
+const ready = (doc) => Boolean(!doc.identityHold && doc.row.candidate && doc.approvals[task]?.approval && doc.approvals[task]?.row);
 function reviewReceipt(doc) {
   return { task, note: doc.row.clean, known: knownIdentifiers(doc), ranges: doc.row.ranges,
     inspection: doc.row.inspection, approval: doc.approvals[task]?.approval };
@@ -148,22 +150,28 @@ async function examples() {
       );
   }
 }
-function setPage(audit) {
+function setPage(audit, flows = false) {
   onAudit = audit;
-  $("review-nav").classList.toggle("active", !audit);
-  $("audit-nav").classList.toggle("active", audit);
+  onFlows = flows;
   for (const [id, active] of [
-    ["review-nav", !audit],
+    ["review-nav", !audit && !flows],
+    ["flow-nav", flows],
     ["audit-nav", audit],
   ]) {
+    $(id).classList.toggle("active", active);
     if (active) $(id).setAttribute("aria-current", "page");
     else $(id).removeAttribute("aria-current");
   }
-  $("desk").hidden = audit;
+  $("desk").hidden = audit || flows;
   $("audit").hidden = !audit;
-  $("page-title").textContent = audit ? "Audit report" : "Document review";
+  $("workflows").hidden = !flows;
+  for (const element of document.querySelectorAll(".dataset-tools, .exportbar, .storage-notice"))
+    element.hidden = flows;
+  $("page-title").textContent = flows ? "Clinical workflows" : audit ? "Audit report" : "Document review";
   document.title = "Wardnote · " + $("page-title").textContent;
-  $("page-sub").textContent = audit
+  $("page-sub").textContent = flows
+    ? "Review source records, assign follow-up and prepare a shift handover."
+    : audit
     ? "Inspect session findings and approvals for " + taskNames[task].toLowerCase() + "."
     : taskDescriptions[task];
   render();
@@ -185,6 +193,7 @@ $("pharma-mode").onclick = () => selectTask("pharma");
 $("pharma-format").onchange = render;
 
 function statusFor(doc) {
+  if (doc.identityHold) return "Identity hold";
   if (doc.row.blocked) return "Blocked";
   if (doc.row.issue) return "Excluded";
   if (ready(doc)) return "Approved";
@@ -193,7 +202,7 @@ function statusFor(doc) {
 function selectRecord(index) {
   selected = index;
   view = "clean";
-  setPage(false);
+  setPage(false, onFlows);
 }
 function addText(container, text) {
   // Use text nodes for all clinical content, including supplied HTML and tags.
@@ -235,8 +244,8 @@ function renderReader(doc) {
     ? (task === "pharma" ? "Copy approved quotations only" : "Copy approved note")
     : "Finish review for this task before copying";
   $("copy").setAttribute("aria-label", $("copy").title);
-  $("safety").hidden = !r.blocked && !r.questions.length;
-  $("safety").classList.toggle("blocked", r.blocked);
+  $("safety").hidden = !doc.identityHold && !r.blocked && !r.questions.length;
+  $("safety").classList.toggle("blocked", Boolean(doc.identityHold || r.blocked));
   $("resolve-open").hidden = !r.questions.length;
   const decisions = reviewLabels()?.decisions;
   $("resolve-open").disabled = !decisions;
@@ -244,9 +253,10 @@ function renderReader(doc) {
   const reasons = Object.keys(r.residual);
   const pending = r.questions.filter((q) => !q.decision).length;
   $("safety-message").textContent = [
+    doc.identityHold ? "Identity mismatch. Recheck in Clinical workflows." : "",
     pending ? pending + " ambiguous value" + (pending > 1 ? "s" : "") + " to check." : "",
     reasons.length ? "Use Redact text to mask possible identifiers (" + reasons.join(", ") + ")." : "",
-    r.blocked ? "Sharing and export are blocked." : "Clinical review decisions applied.",
+    r.blocked || doc.identityHold ? "Sharing and export are blocked." : "Clinical review decisions applied.",
   ].filter(Boolean).join(" ");
   const fragments = document.createDocumentFragment();
   if (view === "fields") {
@@ -327,7 +337,7 @@ function renderReader(doc) {
         : "No low-confidence matches",
     ),
   );
-  const message = r.blocked ? "Resolve privacy findings first." : r.issue
+  const message = doc.identityHold ? "Resolve the identity hold first." : r.blocked ? "Resolve privacy findings first." : r.issue
     ? r.issue === "short"
       ? "Too short for export."
       : "Excluded by the OCR quality check."
@@ -344,7 +354,7 @@ function renderReader(doc) {
   $("ai-open").title = doc.approved
     ? "Choose individual passages for an approved destination"
     : "Approve this record to enable AI extraction";
-  $("approve").disabled = !sessionPolicy || !r.candidate;
+  $("approve").disabled = !sessionPolicy || !r.candidate || !!doc.identityHold;
   $("evidence-open").hidden = task === "notes" || !doc.approved;
   $("evidence-open").textContent = ready(doc) ? "Edit evidence" : "Review evidence";
   $("approve").className = $("evidence-open").hidden ? "primary" : "secondary";
@@ -405,6 +415,7 @@ function render() {
     (task === "pharma" ? "Selected quotations only" : "MedGemma JSONL");
   $("export").disabled = !approved;
   if (onAudit) renderAudit();
+  document.dispatchEvent(new Event("wardnote:render"));
 }
 const downloadDialog = $("download-dialog");
 let pendingDownload = null;
@@ -641,6 +652,7 @@ async function importFiles(files) {
   } else $("import-message").textContent = errors.join(" ");
 }
 $("review-nav").onclick = () => setPage(false);
+$("flow-nav").onclick = () => setPage(false, true);
 $("audit-nav").onclick = () => setPage(true);
 $("help").onclick = () => $("help-dialog").showModal();
 document
@@ -675,7 +687,7 @@ for (const mode of ["clean", "source", "fields"]) {
 }
 for (const action of ["copy", "cut"]) {
   document.addEventListener(action, (event) => {
-    if (!clipboardEnabled) event.preventDefault();
+    if (!clipboardEnabled || onFlows) event.preventDefault();
   });
 }
 $("copy").onclick = async () => {
