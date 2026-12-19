@@ -20,6 +20,8 @@ readme = "README.md"
 [project.urls]
 Homepage = "https://github.com/ashwin5297/Wardnote-"
 Documentation = "https://github.com/ashwin5297/Wardnote-/blob/main/docs/user-guide.md"
+Source = "https://github.com/ashwin5297/Wardnote-"
+Changelog = "https://github.com/ashwin5297/Wardnote-/blob/main/docs/release-0.10.2.md"
 Examples = "https://github.com/ashwin5297/Wardnote-/blob/main/docs/clinical-examples.md"
 Issues = "https://github.com/ashwin5297/Wardnote-/issues"
 
