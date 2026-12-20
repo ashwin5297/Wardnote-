@@ -33,9 +33,9 @@ def page(browser):
         p = browser.new_page()
         errors = []
         p.on("pageerror", lambda error: errors.append(str(error)))
-        p.set_default_timeout(7000)
         try:
             p.goto(f"http://127.0.0.1:{server.server_port}")
+        p.set_default_timeout(7000)
             p.locator(".qitem").first.wait_for()
             yield p
             assert not errors

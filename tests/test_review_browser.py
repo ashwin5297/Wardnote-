@@ -148,9 +148,9 @@ def test_pharma_evidence_and_training_exports_have_separate_approvals():
             worker.start()
             try:
                 page = browser.new_page(viewport={"width": 390, "height": 844})
-                page.set_default_timeout(5000)
                 expect = playwright.expect
                 page.goto(f"http://127.0.0.1:{server.server_port}")
+                page.set_default_timeout(5000)
                 page.get_by_role("button", name="Import documents", exact=True).click()
                 page.locator("#paste-tab").click()
                 drug = "Metformin 500 mg was taken orally for diabetes."
@@ -239,7 +239,6 @@ def test_require_decision_before_export_and_preserve_exact_occurrence(width):
             worker.start()
             try:
                 page = browser.new_page(viewport={"width": width, "height": 844})
-                page.set_default_timeout(5000)
                 expect = playwright.expect
                 base = f"http://127.0.0.1:{server.server_port}"
                 attempts = []
@@ -253,6 +252,7 @@ def test_require_decision_before_export_and_preserve_exact_occurrence(width):
 
                 page.route("**/*", local_only)
                 page.goto(base)
+                page.set_default_timeout(5000)
                 page.locator(".qitem").first.wait_for()
                 page.locator(".import-open").first.click()
                 page.locator("#paste-tab").click()
@@ -323,9 +323,9 @@ def test_wrapped_form_matches_terminal_and_rejects_a_second_chart(tmp_path, monk
             worker.start()
             try:
                 page = browser.new_page()
-                page.set_default_timeout(6000)
                 expect = playwright.expect
                 page.goto(f"http://127.0.0.1:{server.server_port}")
+                page.set_default_timeout(6000)
                 page.locator(".qitem").first.wait_for()
                 page.locator(".import-open").first.click()
                 page.locator("#files").set_input_files(str(source))
@@ -365,9 +365,9 @@ def test_comparison_copy_and_local_defaults(width):
         worker.start()
         try:
             page = browser.new_page(viewport={"width": width, "height": 844})
-            page.set_default_timeout(5000)
             expect = playwright.expect
             page.goto(f"http://127.0.0.1:{server.server_port}")
+            page.set_default_timeout(5000)
             page.locator(".qitem").first.wait_for()
             page.evaluate("navigator.clipboard.writeText = async s => { window.copied = s; }")
             expect(page.locator("#record-status")).to_have_text("Unreviewed")
@@ -419,9 +419,9 @@ def test_occupation_decision_and_clipboard_policy(clipboard):
         thread.start()
         try:
             page = browser.new_page(viewport={"width": 390 if not clipboard else 1280, "height": 844})
-            page.set_default_timeout(7000)
             loc, expect = page.locator, playwright.expect
             page.goto(f"http://127.0.0.1:{server.server_port}")
+            page.set_default_timeout(7000)
             page.get_by_role("button", name="Import documents", exact=True).click()
             loc("#paste-tab").click()
             note = ("A 94-year-old woman is the only lighthouse keeper in her village. "
@@ -484,10 +484,10 @@ def test_hospital_final_comparison_and_protected_download(width):
         worker.start()
         try:
             page = browser.new_page(viewport={"width": width, "height": 844})
-            page.set_default_timeout(8000)
             loc, expect = page.locator, playwright.expect
             base = f"http://127.0.0.1:{server.server_port}"
             page.goto(base)
+            page.set_default_timeout(8000)
             expect(loc("#hospital-banner")).to_contain_text("download location")
             assert page.request.get(base + "/api/ai/options").json() == {"providers": {}, "clipboard": False}
             for path in ("passages", "check", "validate", "send"):
@@ -620,10 +620,10 @@ def test_ten_local_review_languages_and_image_ocr(monkeypatch):
         worker.start()
         try:
             page = browser.new_page(viewport={"width": 390, "height": 844})
-            page.set_default_timeout(8000)
             base = f"http://127.0.0.1:{server.server_port}"
             loc, expect = page.locator, playwright.expect
             page.goto(base)
+            page.set_default_timeout(8000)
             expect(loc("#review-language option")).to_have_count(10)
             expect(loc("#ocr-language option")).to_have_count(11)
             loc(".import-open").first.click()

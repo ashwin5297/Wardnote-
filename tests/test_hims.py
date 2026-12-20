@@ -325,9 +325,9 @@ def test_browser_patient_lookup_and_hl7_import():
         try:
             with hospital(search_routes()) as (client, trace), serving(ReviewServer(0, Scrubber(), "eng", fhir=client, allowed_chat=["Claude"])) as server:
                 page = browser.new_page(viewport={"width": 390, "height": 844})
-                page.set_default_timeout(5000)
                 expect = playwright.expect
                 page.goto(f"http://127.0.0.1:{server.server_port}")
+                page.set_default_timeout(5000)
                 page.get_by_role("button", name="Import documents", exact=True).click()
                 page.locator("#hospital-open").click()
                 page.locator("#hospital-method").select_option("live")
