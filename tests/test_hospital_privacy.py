@@ -1,11 +1,14 @@
 """Regression cases for structured identity fields, revisions and HL7 messaging."""
 import json
 from pathlib import Path
+import re
+from types import SimpleNamespace
 
 import pytest
 
 import batch_scrub
-from src import ai, hims, hl7
+from src import ai, hims, hl7, release
+from src.json_input import read_json
 from src.scrubber import InputProblem, Scrubber
 from src.surrogates import person_alias
 from src.ui import extract, revised_record
@@ -34,7 +37,8 @@ def synthetic_bundle():
     return bundle
 
 
-def test_secondary_identifiers_removed_through_undo_export_and_ai(tmp_path):
+@pytest.mark.parametrize("force_collision", [False, True])
+def test_secondary_identifiers_removed_through_undo_export_and_ai(tmp_path, monkeypatch, force_collision):
     data = json.dumps(synthetic_bundle()).encode()
     row, = extract(data, ".json", Scrubber(), "eng")
     assert row["candidate"] and "oral fluids" in row["clean"]
@@ -54,10 +58,27 @@ def test_secondary_identifiers_removed_through_undo_export_and_ai(tmp_path):
     file = tmp_path / "source.json"
     file.write_bytes(data)
     output = tmp_path / "review"
+    # A short string like "555" can also occur by chance in random hex metadata.
+    # Force this case in one run without changing the real salt generator.
+    if force_collision:
+        monkeypatch.setattr(batch_scrub, "secrets", SimpleNamespace(token_hex=lambda n: "55" * n))
     batch_scrub.main([str(file), str(output)])
     assert json.loads((output / "candidates.jsonl").read_bytes()) == row["candidate"]
     for artifact in output.iterdir():
-        assert all(token not in artifact.read_text(encoding="utf-8") for token in secrets)
+        contents = artifact.read_text(encoding="utf-8")
+        if artifact.name == "deid_audit_report.json":
+            audit = read_json(contents)
+            entry, = audit["verified_rows"]
+            salt = entry.pop("salt")
+            assert re.fullmatch("[0-9a-f]{32}", salt)
+            if force_collision:
+                assert salt == "55" * 16
+            original, = batch_scrub.records(file, "eng")
+            assert entry.pop("source_digest") == release.source_digest(original, salt)
+            assert entry.pop("fingerprint") == release.fingerprint(row["candidate"]["text"], entry["ranges"])
+            # Search every remaining field, including any unexpected additions.
+            contents = json.dumps(audit, ensure_ascii=False)
+        assert all(token not in contents for token in secrets)
 
 
 def test_section_with_narrative_cannot_hide_mismatched_reference():
