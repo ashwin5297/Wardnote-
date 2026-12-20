@@ -4,7 +4,7 @@
 
 Wardnote helps healthcare teams find and redact protected health information (PHI) in clinical notes on a laptop. Compare the source with the proposed text, then export approved medication evidence for research or conversational JSONL for MedGemma training.
 
-**[Download ZIP](https://github.com/ashwin5297/Wardnote-/archive/refs/heads/main.zip)** · [Install on your laptop](#quick-start) · [Try a synthetic note](#try-a-review) · [User guide](docs/user-guide.md)
+**[Download ZIP](https://github.com/ashwin5297/Wardnote-/archive/refs/heads/main.zip)** · [Install on your laptop](#quick-start) · [Try a synthetic note](#try-a-review) · [User guide](docs/user-guide.md) · [Developer setup](#develop-wardnote) · [Contributing](CONTRIBUTING.md)
 
 [![Wardnote before and after review. A fictional patient name and hospital number 500 are masked. Metformin 500 mg remains.](docs/images/wardnote-demo.png)](#try-a-review)
 
@@ -147,6 +147,47 @@ Automated checks can miss names, local spellings and rare combinations of clinic
 - [Test the installation and 960 synthetic form layouts](docs/user-guide.md#run-the-tests) · [Check your own synthetic templates](docs/user-guide.md#test-local-templates) · [PDF safety update](docs/release-0.10.2.md)
 
 **Upgrading from 0.10.1 or earlier?** Treat all earlier blackout PDFs as unreviewed. Check for temporary upload files after any interrupted session and follow your hospital’s retention policy. Reimport originals into a fresh batch and supply `--source` during review. [Try the synthetic example](docs/user-guide.md#try-it-with-the-synthetic-visits)
+
+## Develop Wardnote
+
+Wardnote is a Python application with a local, single-laptop HTTP interface. It needs no GPU or hosted service to run; browser assets and fonts are included in `src/web`.
+
+```sh
+git clone https://github.com/ashwin5297/Wardnote-.git
+cd Wardnote-
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install ".[test,ner]" playwright
+python -m playwright install chromium
+python check_offline.py
+python app.py ui --hospital-mode
+```
+
+Open `http://127.0.0.1:8765`. Use only the bundled synthetic records while developing.
+
+| Area | Entry points |
+| --- | --- |
+| CLI and batch review | `app.py`, `batch_scrub.py` |
+| Local HTTP server and browser API | `src/ui.py` |
+| Interface, styles and browser behavior | `src/web/index.html`, `src/web/style.css`, `src/web/*.js` |
+| Detection, redaction and decisions | `src/scrubber.py`, `src/final_review.py`, `src/audit.py` |
+| EHR and document imports | `src/hims.py`, `src/fhir_client.py`, `src/hl7.py`, `src/json_input.py` |
+| Exports and evidence | `src/evidence.py`, `src/export_medgemma.py` |
+| Synthetic fixtures and test coverage | `examples/`, `tests/`, `check_offline.py`, `check_forms.py` |
+
+Run the complete local validation suite before opening a change:
+
+```sh
+python -m pip check
+python check_offline.py
+python check_forms.py
+python check_forms.py --site-cases examples/synthetic-site.jsonl
+python check_forms.py --site-cases examples/synthetic-hospital.jsonl
+python check_forms.py --site-cases examples/synthetic-languages.jsonl
+python -m pytest -q -ra
+```
+
+Install local Tesseract language packs (`eng`, `hin`, `mar`) and a small spaCy model when changing OCR or NER behavior. Keep all real patient data out of fixtures, screenshots, logs and issue reports. See [CONTRIBUTING.md](CONTRIBUTING.md) for the change workflow and [the test guide](docs/user-guide.md#run-the-tests) for coverage details.
 
 ## Share Wardnote or contribute
 
