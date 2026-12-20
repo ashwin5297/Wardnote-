@@ -13,7 +13,8 @@ CHECKS = LANGUAGES["en"]["checks"]
 PLACE_CUES = re.compile(
     r"\b(?:hamlet|village|islet|island|settlement|taluka|township|landmark|"
     r"lighthouse|temple|ferry|bridge|monastery|outpost|valley|district|colony|"
-    r"only house|bus stop|water tower|aldea|pueblo|puente|isla|aldeia|ilha|ponte|"
+    r"only house|bus stop|water tower|cottage|wind farm|observatory|"
+    r"aldea|pueblo|puente|isla|aldeia|ilha|ponte|"
     r"hameau|pont|île|desa|pulau|jembatan|قرية|القرية|جزيرة|جسر|گاؤں|پل|جزیرہ)\b|"
     r"村庄|村落|小岛|渡口|桥梁|গ্রাম|দ্বীপ|সেতু|"
     r"(?<![\w\u0900-\u097f\u0b80-\u0bff])(?:गाँव|गांव|ग्राम|तालुका|गावातील|गाव|मंदिराजवळ|"

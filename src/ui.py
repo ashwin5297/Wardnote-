@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import subprocess
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -163,6 +164,11 @@ class ReviewServer(ThreadingHTTPServer):
                              if clipboard and name in ("ChatGPT", "Claude")}
         self.destinations.update({name: config[1] for name, config in self.providers.items()})
         self.preview_secret = secrets.token_bytes(32)
+
+    def handle_error(self, request, client_address):
+        # ThreadingHTTPServer otherwise prints tracebacks, including arbitrary
+        # parser exception messages, to a potentially retained terminal log.
+        print("Local request failed. Retry with a synthetic example.", file=sys.stderr)
 
 
 class Handler(BaseHTTPRequestHandler):

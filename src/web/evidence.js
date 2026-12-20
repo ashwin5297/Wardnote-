@@ -47,7 +47,7 @@ const reviewEvidence = (() => {
   $("evidence-add").onclick = () => {
     const quote = $("evidence-quote").value.trim();
     if (!quote || !current().row.clean.includes(quote)) {
-      status.textContent = "Copy an exact passage from the de-identified note.";
+      status.textContent = "Copy an exact passage from the reviewed note.";
       return;
     }
     addQuote(category.value, quote, true);
@@ -83,7 +83,7 @@ const reviewEvidence = (() => {
     $("evidence-heading").textContent = aiFacts ? "AI suggestions" : "Local suggestions";
     $("evidence-guide").textContent = research
       ? "Select only authorized passages. Keep denials and uncertainty. A reported event alone cannot establish drug causality."
-      : "Select exact quotations for the model’s answer. The training input includes the whole de-identified note.";
+      : "Select exact quotations for the model’s answer. The training input includes the whole reviewed note.";
     $("evidence-note").textContent = doc.row.clean;
     $("evidence-add").disabled = true;
     confirm.textContent = research ? "Approve for research" : "Approve for training";

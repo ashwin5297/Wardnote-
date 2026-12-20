@@ -1,0 +1,32 @@
+name: Synthetic test or usability issue
+description: Report routine behavior with a public fixture or entirely invented example.
+title: "[Synthetic] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everything here is public.** For a possible disclosure, approval bypass, safety issue or vulnerability, stop and read [SECURITY.md](https://github.com/ashwin5297/Wardnote-/security/policy).
+  - type: checkboxes
+    attributes:
+      label: Safe for public discussion
+      options:
+        - label: No real or adapted record, hospital detail, screenshot, log, credential or sensitive finding is included.
+          required: true
+  - type: input
+    attributes:
+      label: Wardnote version and operating system
+      placeholder: "v0.12.0 on Linux, Python 3.12"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Public fixture ID or minimal invented example and steps
+      description: Prefer a bundled case ID. State the language and the feature you used.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Expected and observed behavior
+      description: Which fictional clues should disappear and which clinical facts must stay?
+    validations:
+      required: true

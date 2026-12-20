@@ -26,6 +26,13 @@ jobs:
           for pack in eng hin mar; do tesseract --list-langs | grep -Fx "$pack"; done
       - run: python -m pip check
       - run: python check_offline.py
+      - name: Validate synthetic annotations and reproduce the frozen report twice
+        run: |
+          python app.py benchmark --validate-only
+          python app.py benchmark --json --check > "$RUNNER_TEMP/first.json"
+          python app.py benchmark --json --check > "$RUNNER_TEMP/second.json"
+          cmp "$RUNNER_TEMP/first.json" "$RUNNER_TEMP/second.json"
+          cmp src/benchmarks/v1/expected.json "$RUNNER_TEMP/first.json"
       - run: python check_forms.py
       - run: python check_forms.py --site-cases examples/synthetic-site.jsonl
       - run: python check_forms.py --site-cases examples/synthetic-hospital.jsonl
@@ -36,4 +43,5 @@ jobs:
         run: |
           hospital-deid prepare "$GITHUB_WORKSPACE/examples/synthetic-pharma.jsonl" review
           hospital-deid --help
+          hospital-deid benchmark --check
           hospital-batch-scrub --help

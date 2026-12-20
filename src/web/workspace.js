@@ -87,7 +87,7 @@ const taskNames = {
   pharma: "Pharma research",
 };
 const taskDescriptions = {
-  notes: "Review de-identified notes for MedGemma training.",
+  notes: "Review proposed notes for MedGemma training.",
   clinical: "Pair each reviewed note with verified clinical facts for AI training.",
   medications: "Pair each reviewed note with verified medication evidence for AI training.",
   pharma: "Export selected medication, safety and outcome quotations for research.",
@@ -244,7 +244,8 @@ function renderReader(doc) {
     ? (task === "pharma" ? "Copy approved quotations only" : "Copy approved note")
     : "Finish review for this task before copying";
   $("copy").setAttribute("aria-label", $("copy").title);
-  $("safety").hidden = !doc.identityHold && !r.blocked && !r.questions.length;
+  const placeWarning = !doc.approved && r.place_cues.length > 0;
+  $("safety").hidden = !doc.identityHold && !r.blocked && !r.questions.length && !placeWarning;
   $("safety").classList.toggle("blocked", Boolean(doc.identityHold || r.blocked));
   $("resolve-open").hidden = !r.questions.length;
   const decisions = reviewLabels()?.decisions;
@@ -256,7 +257,9 @@ function renderReader(doc) {
     doc.identityHold ? "Identity mismatch. Recheck in Clinical workflows." : "",
     pending ? pending + " ambiguous value" + (pending > 1 ? "s" : "") + " to check." : "",
     reasons.length ? "Use Redact text to mask possible identifiers (" + reasons.join(", ") + ")." : "",
-    r.blocked || doc.identityHold ? "Sharing and export are blocked." : "Clinical review decisions applied.",
+    r.blocked || doc.identityHold ? "Sharing and export are blocked." :
+      r.questions.length ? "Clinical review decisions applied." : "",
+    placeWarning ? "Check for identifying locations before approval." : "",
   ].filter(Boolean).join(" ");
   const fragments = document.createDocumentFragment();
   if (view === "fields") {
@@ -345,7 +348,7 @@ function renderReader(doc) {
       ? "Included in this export."
       : doc.approved
         ? "Check the suggested quotations."
-        : "Compare with the original before release.";
+        : reviewLabels()?.title || "Could this still identify someone?";
   $("review-hint").replaceChildren(
     icon(doc.approved ? "check" : "eye"),
     document.createTextNode(message),

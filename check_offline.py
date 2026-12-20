@@ -104,6 +104,12 @@ def main():
                 "Unreviewed text matches its audit")
         exported = reviewed_output(assistant, "pharma", evidence.suggest(assistant, "pharma"), scrubber)
         require(denial in exported["csv"] and "Jamie" not in exported["csv"], "Research CSV checked locally")
+    from src import benchmark
+    schema = json.loads((benchmark.DATA / "schema.json").read_bytes())
+    cases = benchmark.load_cases(benchmark.DATA / "cases.jsonl", schema)
+    scores = benchmark.run(cases, schema, bundled=True)
+    require(scores == json.loads((benchmark.DATA / "expected.json").read_bytes()),
+            "Synthetic benchmark matches the bundled scores offline")
     require(not attempted, "No outbound Python socket operations detected in this check")
 
 

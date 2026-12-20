@@ -1,0 +1,37 @@
+name: Independent synthetic replication
+description: Volunteer for public benchmark replication or report a routine aggregate result.
+title: "[Replication] Synthetic benchmark v1"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please read the [protocol](https://github.com/ashwin5297/Wardnote-/blob/main/docs/evaluation.md).
+        This is public and covers invented cases only. Leave out names, contact details, site identifiers, attachments and logs.
+        Report safety concerns [privately](https://github.com/ashwin5297/Wardnote-/security/policy).
+  - type: dropdown
+    attributes:
+      label: Contribution
+      options:
+        - Volunteer to replicate the published benchmark
+        - Propose an independent synthetic holdout study
+        - Report an aggregate replication result
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Release and protocol version
+      placeholder: "v0.12.0, protocol v1"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Proposed scope or aggregate results
+      description: State relevant experience, independence or conflicts, language and method. For a run, add software versions, aggregate counts and differences only.
+    validations:
+      required: true
+  - type: checkboxes
+    attributes:
+      label: Public scope
+      options:
+        - label: This contribution concerns synthetic records only and includes no sensitive data.
+          required: true

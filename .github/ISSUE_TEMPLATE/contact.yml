@@ -1,0 +1,16 @@
+name: Request a private channel
+description: Public request for a private reporting route. Include no details.
+title: "Please confirm a private reporting channel"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This request and your GitHub username are public.** Leave the title unchanged.
+        Do not add incident, vulnerability, identity or contact details here or in replies.
+        For real incidents, follow the [reporting policy](https://github.com/ashwin5297/Wardnote-/security/policy) first.
+  - type: checkboxes
+    attributes:
+      label: Channel request only
+      options:
+        - label: Please confirm a verified private reporting route.
+          required: true

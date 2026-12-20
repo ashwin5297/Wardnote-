@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "india-hospital-deid"
-version = "0.11.0"
+version = "0.12.0"
 description = "Wardnote provides local clinical workflow review, hospital note de-identification, medication evidence and MedGemma dataset preparation."
 keywords = [
     "clinical-nlp", "de-identification", "phi-redaction", "patient-privacy",
@@ -37,7 +37,8 @@ packages = ["src"]
 py-modules = ["app", "batch_scrub"]
 
 [tool.setuptools.package-data]
-src = ["wardnote-extract/SKILL.md", "wardnote-pharma/SKILL.md", "web/*.html", "web/*.css", "web/*.js", "web/fonts/*.ttf", "web/fonts/*-OFL.txt"]
+src = ["wardnote-extract/SKILL.md", "wardnote-pharma/SKILL.md", "web/*.html", "web/*.css", "web/*.js", "web/fonts/*.ttf", "web/fonts/*-OFL.txt",
+       "benchmarks/v1/cases.jsonl", "benchmarks/v1/schema.json", "benchmarks/v1/expected.json"]
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}

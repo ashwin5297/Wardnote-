@@ -10,11 +10,17 @@ Wardnote helps healthcare teams find and redact protected health information (PH
 
 **Why does one 500 disappear?** The first identifies the patient. The second is a dose. Wardnote pauses for a reviewer to confirm the dose before the record can be approved. A rare job and a nearby landmark can still identify someone. [See the final review in ten languages](#illustrated-guides).
 
-[![Synthetic release checks](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml) · [Python 3.10+](#quick-start) · [Apache 2.0](LICENSE) · [Version 0.11.0](docs/clinical-workflows.md) · [Cite Wardnote](CITATION.cff)
+[![Synthetic release checks](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml) · [Python 3.10+](#quick-start) · [Apache 2.0](LICENSE) · [Version 0.12.0](docs/safety-evidence.md) · [Cite Wardnote](CITATION.cff)
 
 **PDF safety update** · Wardnote reads PDF uploads in memory. Approval covers the reviewed text only. [Blackout previews](docs/user-guide.md#permanent-pdf-blackout) can still show details removed during final review. Keep them private and out of every release.
 
 **Review offline after setup.** No GPU, API key or paid AI subscription is required. Every record starts unreviewed. Automated detection can miss identifiers. [Check the safeguards](#before-using-real-data) before working with patient records.
+
+## How much still needs review?
+
+In a [42-note synthetic benchmark](docs/safety-evidence.md), **6 of 14 proposals without an automatic hold still contained identifying clues**. The first pass removed 133 of 161 labelled sensitive occurrences and preserved 96 of 102 selected clinical phrases. A scripted replay used the answer key to correct the remaining labelled cases. Independent evaluation is still open.
+
+After installation, run `python app.py benchmark --check` in your Python environment. [Reproduce the results](docs/benchmark.md) · [Volunteer for an independent evaluation](docs/evaluation.md) · [Intended use and risks](docs/safety.md) · [Report a sensitive concern](SECURITY.md)
 
 ## Find your workflow
 
@@ -154,7 +160,7 @@ Automated checks can miss names, local spellings and rare combinations of clinic
 
 Share a link to a [guide in your colleague’s language](#illustrated-guides), the [overview image](docs/wardnote-social.png) or [two worked examples of medication evidence and MedGemma output](docs/clinical-examples.md). All examples use invented records.
 
-Does your hospital use a different form layout or language? [Report a missed identifier or an incorrect redaction](https://github.com/ashwin5297/Wardnote-/issues/new) using a fully invented example. Include the language, what should be masked and which clinical details should remain. [Sample test cases](examples/synthetic-site.jsonl) show how to describe both. Never post patient data, hospital screenshots or credentials.
+[Contribute a synthetic test or fix](docs/contribution-flow.md) for a new form layout or language. Use a [fully invented example](examples/synthetic-site.jsonl) and specify what should disappear and what must stay. [Follow the reporting policy](SECURITY.md) for safety and privacy concerns. Never post patient data, hospital screenshots or credentials.
 
 ## License
 

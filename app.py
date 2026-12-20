@@ -203,6 +203,10 @@ def export_review(rows, target, task, scrubber, review_language="en"):
 
 
 def main():
+    if sys.argv[1:2] == ["benchmark"]:
+        from src.benchmark import main as benchmark_main
+        benchmark_main(sys.argv[2:])
+        return
     if sys.argv[1:2] == ["ui"]:
         from src.ui import main as ui_main
         ui_main(sys.argv[2:])
@@ -214,6 +218,7 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("prepare", help="prepare candidates (use prepare --help for options)")
     sub.add_parser("ui", help="launch the local browser review interface")
+    sub.add_parser("benchmark", help="measure synthetic text review (use benchmark --help for options)")
     p = sub.add_parser("review", help="inspect and approve candidates")
     p.add_argument("folder", type=Path)
     p.add_argument("--source", required=True, type=Path, help="original file or folder supplied to prepare")
