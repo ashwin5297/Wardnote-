@@ -10,7 +10,7 @@ Wardnote helps healthcare teams find and redact protected health information (PH
 
 **Why does one 500 disappear?** The first identifies the patient. The second is a dose. Wardnote pauses for a reviewer to confirm the dose before the record can be approved. A rare job and a nearby landmark can still identify someone. [See the final review in ten languages](#illustrated-guides).
 
-[![Synthetic release checks](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml) · [Python 3.10+](#quick-start) · [Apache 2.0](LICENSE) · [Version 0.12.0](docs/safety-evidence.md) · [Cite Wardnote](CITATION.cff)
+[![Synthetic release checks](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ashwin5297/Wardnote-/actions/workflows/tests.yml) · [Python 3.10+](#quick-start) · [Apache 2.0](LICENSE) · [Version 0.12.1](docs/clinical-workflows.md) · [Cite Wardnote](CITATION.cff)
 
 **PDF safety update** · Wardnote reads PDF uploads in memory. Approval covers the reviewed text only. [Blackout previews](docs/user-guide.md#permanent-pdf-blackout) can still show details removed during final review. Keep them private and out of every release.
 
@@ -24,7 +24,7 @@ After installation, run `python app.py benchmark --check` in your Python environ
 
 ## Find your workflow
 
-- **Clinical teams** can [try ten local workflows](docs/clinical-workflows.md) to review pending results, handovers, medicines, observations, consults, specimen checks, discharge and infection precautions.
+- **Clinical teams** can [explore ten workflows with fictional records](docs/clinical-workflows.md), including pending results, handovers, medicines and specimen checks.
 - **Hospitals and health informatics teams** can [import electronic health records](docs/regional-hims.md) from supported FHIR R4 documents, HL7 v2 messages and CSV exports, or review notes from PDFs and scanned images.
 - **Teams in India** can check for Aadhaar, ABHA, PAN and hospital identifiers, then [test local names, scripts and ward templates](docs/user-guide.md#test-local-templates). [Try fictional Hindi, Marathi and mixed-script scans](docs/user-guide.md#try-the-ocr-examples).
 - **Pharmaceutical researchers** can [review medication evidence](docs/clinical-examples.md#medication-evidence) with the original wording about doses, adverse events and uncertainty.
@@ -60,7 +60,9 @@ Open [http://127.0.0.1:8765](http://127.0.0.1:8765) on the same laptop. Start wi
 
 ## Clinical workflows
 
-Open **Clinical workflows** and choose **Priority review** in the fictional example. The corrected lab report needs its own reviewer, next action and due time. See [how to try all ten workflows](docs/clinical-workflows.md).
+**Demo only.** Use fictional records. Closing, reloading or clearing the tab loses assignments and acknowledgments. Keep actual work and handovers in the hospital system.
+
+Open **Clinical workflows** and choose **Priority review** in the example. Result cues start at **Needs verification**. A correction moves the old report into **Superseded reports** and starts a fresh review. Matching names and local chart numbers alone never unlock history comparison. [Try the demo](docs/clinical-workflows.md).
 
 [![Wardnote’s synthetic shift workspace showing an amended report and a pending culture with links to the original lines.](docs/images/clinical-workflows.png)](docs/clinical-workflows.md)
 

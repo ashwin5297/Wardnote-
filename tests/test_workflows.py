@@ -73,7 +73,14 @@ def verify(page, **override):
     expect(page.locator("#flow-dialog")).to_be_hidden()
 
 
-def load(page, note=NOTE):
+def unlock(page):
+    start = button(page, "Open private workspace")
+    expect(start).to_be_disabled()
+    page.get_by_label("I confirm all imported records in this demo are fictional.").check()
+    start.click()
+
+
+def load(page, note=NOTE, **identity):
     page.locator(".import-open").first.click()
     page.locator("#paste-tab").click()
     page.locator("#pasted").fill(note)
@@ -81,8 +88,8 @@ def load(page, note=NOTE):
     expect(page.locator("#import-dialog")).to_be_hidden()
     page.locator("#flow-nav").click()
     expect(page.locator("#workflows")).not_to_contain_text("Fiction Example")
-    button(page, "Open private workspace").click()
-    verify(page)
+    unlock(page)
+    verify(page, **identity)
 
 
 def test_source_queue_amendment_history_and_identity_hold(page):
@@ -99,16 +106,20 @@ def test_source_queue_amendment_history_and_identity_hold(page):
     expect(loc(".wf-item")).to_have_count(2)
     first = loc(".wf-item").first
     expect(first).to_contain_text("Priority review")
+    expect(first).to_contain_text("Needs verification")
     first.locator(".wf-link").first.click()
     expect(loc("#flow-dialog mark")).to_contain_text("Amended report")
     submit(page, "Close")
     button(first, "Assign & review").click()
     fields(page, owner="Night team", action="Check report", due="2020-04-03T12:00", note="Notified", confirm=True)
-    submit(page, "Mark reviewed")
+    submit(page, "Mark available")
     expect(loc(".wf-error")).to_contain_text("identity")
     submit(page, "Save assignment")
     expect(loc(".wf-metric").nth(2)).to_contain_text("1")
     verify(page, id="DEMO-2048", name="Meera Patil")
+    button(first, "Update").click()
+    fields(page, note="Latest version located", confirm=True)
+    submit(page, "Mark available")
     button(first, "Update").click()
     fields(page, note="Correction checked", confirm=True)
     submit(page, "Mark reviewed")
@@ -120,11 +131,16 @@ def test_source_queue_amendment_history_and_identity_hold(page):
     expect(loc("#flow-dialog")).to_contain_text("Correction checked")
     submit(page, "Close")
     button(loc(".wf-item").last, "Record amendment").click()
-    fields(page, text="Second amendment needs a new read-back")
+    fields(page, text="Second amendment needs a new read-back", sameReport=True)
     submit(page, "Add for fresh review")
     expect(first).to_contain_text("Unassigned")
     expect(first).to_contain_text("Amendment")
     expect(first).to_contain_text("Priority review")
+    expect(first).to_contain_text("Needs verification")
+    button(first, "View superseded report").click()
+    expect(loc("#flow-dialog")).to_contain_text("Superseded")
+    expect(loc("#flow-dialog")).to_contain_text("Correction checked")
+    submit(page, "Close")
     tab(page, "Identity")
     button(page, "Compare identifiers").click()
     fields(page, patient="DEMO-2048", labelId="DEMO-2048", order="A-01", sample="A-01",
@@ -206,7 +222,7 @@ def test_private_digest_handovers_and_discharge_do_not_leave_tab(page):
     expect(loc("#workflows")).to_be_empty()
     expect(loc("#export")).to_be_disabled()
     loc("#flow-nav").click()
-    button(page, "Open private workspace").click()
+    unlock(page)
     button(page, "Clear session").click()
     loc("#confirm-clear").click()
     expect(loc("#workflows")).to_contain_text("Start a private review")
@@ -242,6 +258,7 @@ def test_mobile_observations_consults_and_separate_records(page):
     loc("#pasted").fill(NOTE.replace("EX-09", "EX-20"))
     loc("#extract-paste").click()
     expect(loc("#import-dialog")).to_be_hidden()
+    unlock(page)
     verify(page, id="EX-20")
     tab(page, "Records")
     expect(loc(".wf-main")).to_contain_text("Separate record")
@@ -263,9 +280,12 @@ def test_linking_and_duplicate_accession_are_independent_of_name_alone(page):
     outcome = page.evaluate("""() => {
       const make = id => Clinical.chart({parts: [], tail: "Name: Fiction Example\\nMRN: " + id, privacy_hints: []});
       const a = make("001"), b = make("001"), c = make("002");
-      const verify = (item, id) => Clinical.identify(item, {id, name:"Fiction Example", independent:true});
+      const verify = (item, id) => Clinical.identify(item, {id, name:"Fiction Example", independent:true, issuer:"Demo clinic"});
       const before = Clinical.linked(a, b);
       verify(a, "001"); verify(b, "001"); verify(c, "002");
+      if (Clinical.linked(a, b)) throw Error("A pair check is required");
+      if (!Clinical.requiresIndex(a,b)) throw Error("No source issuer supplied");
+      Clinical.verifyPair(a, b, {first:"SYN-INDEX", second:"SYN-INDEX", confirm:true});
       const matched = Clinical.linked(a, b), separate = Clinical.linked(a, c);
       for (const [item, id] of [[a,"001"],[c,"002"]])
         Clinical.specimen(item, {patient:id, labelId:id, order:"ABC", sample:"ABC", second:true}, [a,b,c]);
@@ -325,9 +345,206 @@ def test_no_implicit_priority_acknowledgment_or_silent_cancellation(page):
     expect(button(page, "Record handover")).to_be_disabled()
     expect(page.locator(".wf-main")).to_contain_text("Record the response")
     button(page, "Review item").click()
+    fields(page, note="Located report", confirm=True)
+    submit(page, "Mark available")
+    expect(button(page, "Record handover")).to_be_disabled()
+    button(page, "Review item").click()
     fields(page, note="Read back with clinician", confirm=True)
     submit(page, "Mark reviewed")
     expect(button(page, "Record handover")).to_be_enabled()
     expect(page.locator(".wf-main")).to_contain_text("Read back with clinician")
     tab(page, "Results")
     expect(first).to_contain_text("Reviewed")
+
+
+def test_no_combined_history_without_a_verified_facility_and_pair(page):
+    loc = page.locator
+    load(page, "Facility: North Hospital\n" + NOTE + "\nOutside report: unique prior therapy.", issuer="North Hospital")
+    loc(".import-open").first.click()
+    loc("#paste-tab").click()
+    loc("#pasted").fill("Hospital: South Hospital\n" + NOTE)
+    loc("#extract-paste").click()
+    expect(loc("#import-dialog")).to_be_hidden()
+    unlock(page)
+    verify(page)
+    tab(page, "Records")
+    expect(button(page, "Verify record pair")).to_have_count(0)
+    expect(loc(".wf-main")).not_to_contain_text("Compare treatment history")
+    verify(page, issuer="South Hospital")
+    loc(".wf-search").fill("unique prior therapy")
+    expect(loc(".wf-main")).to_contain_text("Separate record")
+    expect(loc(".wf-main")).not_to_contain_text("unique prior therapy")
+    expect(loc(".wf-main")).not_to_contain_text("Compare treatment history")
+    requests = []
+    page.on("request", lambda r: requests.append(r.url))
+    button(page, "Verify record pair").click()
+    expect(loc("#flow-dialog")).to_contain_text("North Hospital")
+    expect(loc("#flow-dialog")).to_contain_text("South Hospital")
+    for first, second in [("EX-09", "EX-09"), ("ex09", "ex09"), ("<UHID>", "<UHID>"), ("INDEX-A", "INDEX-B")]:
+        fields(page, first=first, second=second, confirm=True)
+        submit(page, "Confirm pair")
+        expect(loc(".wf-error")).to_contain_text("independent patient index key")
+    fields(page, first="INDEX-SYN-732", second="INDEX-SYN-732", confirm=True)
+    submit(page, "Confirm pair")
+    loc(".wf-main summary").filter(has_text="Compare treatment history").click()
+    expect(loc(".wf-main .wf-source")).to_contain_text("unique prior therapy")
+    expect(loc("body")).not_to_contain_text("INDEX-SYN-732")
+    button(page, "Remove comparison").click()
+    expect(loc(".wf-main")).not_to_contain_text("Compare treatment history")
+    expect(loc(".wf-main")).not_to_contain_text("unique prior therapy")
+    assert not requests
+    assert page.evaluate("localStorage.length + sessionStorage.length") == 0
+
+
+def test_pair_checks_are_nontransitive_and_cannot_clear_specimen_conflicts(page):
+    result = page.evaluate(r"""() => {
+      const C = Clinical;
+      const make = (issuer, id="001") => {
+        const c = C.chart({parts:[], tail:"Facility: " + issuer, privacy_hints:[]});
+        C.identify(c, {issuer,id,name:"Example Fiction",independent:true});
+        return c;
+      };
+      const a=make("A"), b=make("B"), c=make("C","007"), d=make("A","1");
+      const checked = {first:"SYN-INDEX",second:"SYN-INDEX",confirm:true};
+      C.verifyPair(a,b,checked);
+      C.verifyPair(b,c,checked);
+      const links = [C.linked(a,b),C.linked(b,a),C.linked(b,c),C.linked(a,c),C.linkable(a,d)];
+      for (const chart of [a,b]) C.specimen(chart,
+        {patient:"001",labelId:"001",order:"123",sample:"123",second:true},[a,b,c]);
+      const blocked = Boolean(b.hold) && !C.linked(a,b);
+      C.identify(b,{id:"001",name:"Example Fiction",issuer:"B",independent:true,correction:"Checked"});
+      const cleared = !C.linked(a,b) && !C.linked(b,c);
+      C.verifyPair(a,b,checked);
+      C.identify(a,{id:"001",name:"Example Fiction",issuer:"A",independent:true});
+      const revoked = !C.linked(b,a);
+      C.identify(a,{id:"001",name:"Example Fiction",issuer:"B",independent:true});
+      return {links,blocked,cleared,revoked,conflict:Boolean(a.hold)};
+    }""")
+    assert result == {"links": [True, True, True, False, False], "blocked": True,
+                      "cleared": True, "revoked": True, "conflict": True}
+
+
+def test_ihc_verification_is_separate_from_assignment_and_review(page):
+    loc = page.locator
+    load(page, NOTE + "\nIHC pending\nPathology: Immunohistochemistry not yet performed")
+    expect(loc(".wf-item")).to_have_count(2)
+    for item in loc(".wf-item").all():
+        expect(item).to_contain_text("Needs verification")
+        expect(item).not_to_contain_text("Available")
+    first = loc(".wf-item").first
+    button(first, "Assign & review").click()
+    fields(page, owner="Team A", action="Check lab system", due="2090-02-01T18:00")
+    submit(page, "Mark available")
+    expect(loc(".wf-error")).to_contain_text("actual outcome")
+    submit(page, "Save assignment")
+    expect(first).to_contain_text("Needs verification")
+    loc(".wf-metric").first.click()
+    expect(loc("#flow-dialog")).to_contain_text("Needs verification")
+    submit(page, "Close")
+    button(first, "Update").click()
+    fields(page, note="No report yet", confirm=True)
+    submit(page, "Mark pending")
+    expect(first.locator(".wf-tag").first).to_have_text("Pending")
+    button(first, "Update").click()
+    fields(page, note="Report just received", confirm=True)
+    submit(page, "Mark available")
+    expect(first.locator(".wf-tag").first).to_have_text("Available")
+    tab(page, "Handover")
+    expect(loc(".wf-main")).to_contain_text("Verify the status")
+    expect(button(page, "Record handover")).to_be_disabled()
+
+
+def test_superseded_report_removed_from_open_work_and_pins(page):
+    loc = page.locator
+    original = "Pathology: preliminary fictional report"
+    load(page, NOTE + "\n" + original)
+    tab(page, "Chart digest")
+    loc(".wf-search").fill("preliminary")
+    button(page, "Pin to handover").click()
+    tab(page, "Results")
+    button(page, "Assign & review").click()
+    fields(page, owner="Old team", action="Old action", due="2020-01-01T12:00",
+           note="First version located", confirm=True)
+    submit(page, "Mark available")
+    button(page, "Record amendment").click()
+    fields(page, text="Updated finding")
+    submit(page, "Add for fresh review")
+    expect(loc("#flow-dialog")).to_be_visible()
+    fields(page, sameReport=True)
+    submit(page, "Add for fresh review")
+    expect(loc(".wf-main")).to_contain_text("1 open · 0 closed")
+    expect(loc(".wf-archive")).to_contain_text("Superseded reports · 1")
+    loc(".wf-archive summary").click()
+    expect(loc(".wf-archive .wf-item")).to_contain_text("Superseded")
+    expect(button(loc(".wf-archive"), "Record amendment")).to_have_count(0)
+    button(loc(".wf-archive"), "History").click()
+    expect(loc("#flow-dialog")).to_contain_text("Old team")
+    expect(loc("#flow-dialog")).to_contain_text(original)
+    submit(page, "Close")
+    loc(".wf-metric").first.click()
+    expect(loc("#flow-dialog")).not_to_contain_text(original)
+    expect(loc("#flow-dialog")).to_contain_text("Updated finding")
+    expect(loc("#flow-dialog")).to_contain_text("Needs verification")
+    submit(page, "Close")
+    tab(page, "Chart digest")
+    loc(".wf-search").fill("preliminary")
+    expect(button(page, "Pin to handover")).to_be_disabled()
+    expect(button(page, "Track line")).to_be_disabled()
+    tab(page, "Handover")
+    expect(loc(".wf-main")).not_to_contain_text(original)
+    expect(loc(".wf-main")).not_to_contain_text("Old team")
+    expect(loc(".wf-main")).to_contain_text("Updated finding")
+    expect(button(page, "Record handover")).to_be_disabled()
+    page.reload(wait_until="domcontentloaded", timeout=30000)
+    loc(".qitem").first.wait_for()
+    loc("#flow-nav").click()
+    expect(loc("#workflows")).to_contain_text("Demo only")
+    expect(loc("#workflows")).not_to_contain_text("Updated finding")
+
+
+def test_amendments_do_not_inherit_acknowledgment_or_allow_branches(page):
+    result = page.evaluate(r"""() => {
+      const C = Clinical;
+      const c=C.chart({parts:[], tail:"Critical result: pathology version 1",privacy_hints:[]});
+      const t=c.tasks[0];
+      const data={owner:"A",action:"Review",note:"Confirmed",confirm:true,due:Date.now()+100000};
+      const rejected = fn => {try { fn(); } catch { return true; } return false;};
+      const noIdentity = rejected(()=>C.amend(c,t,"V2"));
+      C.identify(c,{id:"001",name:"Example Fiction",independent:true});
+      const noBypass = rejected(()=>C.update(c,t,{...data,resultStatus:"Reviewed"},true));
+      C.update(c,t,{...data,resultStatus:"Available"},true);
+      const waiting = C.blockers(c,false).length > 0;
+      C.update(c,t,data,true);
+      C.confirm(c,{sender:"A",receiver:"B",situation:"Test",background:"Test",assessment:"Checked",
+        recommendation:"Observe",readback:true},false);
+      C.amend(c,t,"Version 2");
+      const v2=C.open(c)[0];
+      const fresh = !v2.response && !v2.owner && !v2.due && !v2.history.length && v2.urgent
+        && !C.currentSignoff(c,c.handover) && !C.overdue(t) && C.closed(t);
+      const guarded = [()=>C.amend(c,t,"Branch"),()=>C.update(c,t,data,true),
+        ()=>C.dismiss(c,t,{reviewer:"B",reason:"Old",confirm:true})].every(rejected);
+      C.amend(c,v2,"Version 3");
+      const v3=C.open(c)[0];
+      return {noIdentity,noBypass,waiting,fresh,guarded,
+        states:c.tasks.map(C.status),open:C.open(c).length,
+        history:v3.previous.previous===t && t.history.at(-1).status==="Superseded"};
+    }""")
+    assert result == dict(noIdentity=True, noBypass=True, waiting=True, fresh=True, guarded=True,
+                          states=["Needs verification", "Superseded", "Superseded"], open=1, history=True)
+
+
+def test_same_issuer_pair_requires_each_record_and_an_explicit_check(page):
+    result = page.evaluate(r"""() => {
+      const C = Clinical;
+      const create = (extra="") => {
+        const c = C.chart({parts:[], privacy_hints:[],
+          tail:"Name: Fiction Example | MRN: 001 | Issuing facility: Demo A" + extra});
+        C.identify(c, {id:"001",name:"Fiction Example",issuer:"Demo A",independent:true});
+        return c;
+      };
+      const a=create(), b=create(), conflict=create(" | Hospital: Demo B");
+      const initial=C.linked(a,b);
+      C.verifyPair(a,b,{confirm:true});
+      return [initial,C.linked(a,b),C.linkable(a,conflict),Boolean(conflict.hold)];
+    }""")
+    assert result == [False, True, False, True]

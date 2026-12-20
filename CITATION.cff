@@ -4,7 +4,7 @@ type: software
 title: "Wardnote — Offline clinical note de-identification and privacy review"
 authors:
   - name: Wardnote contributors
-version: "0.12.0"
+version: "0.12.1"
 repository-code: "https://github.com/ashwin5297/Wardnote-"
 license: Apache-2.0
 abstract: >-

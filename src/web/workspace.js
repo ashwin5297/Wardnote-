@@ -170,7 +170,7 @@ function setPage(audit, flows = false) {
   $("page-title").textContent = flows ? "Clinical workflows" : audit ? "Audit report" : "Document review";
   document.title = "Wardnote · " + $("page-title").textContent;
   $("page-sub").textContent = flows
-    ? "Review source records, assign follow-up and prepare a shift handover."
+    ? "Demo only · Use fictional records. No live monitoring or permanent handover."
     : audit
     ? "Inspect session findings and approvals for " + taskNames[task].toLowerCase() + "."
     : taskDescriptions[task];

@@ -2,7 +2,7 @@
 (() => {
   const C = Clinical, root = $("workflows"), dialog = $("flow-dialog");
   const states = new WeakMap();
-  let section = "results", unlocked = false, pageRecord = null;
+  let section = "results", unlockedCount = 0, pageRecord = null;
   const state = doc => {
     if (!states.has(doc)) states.set(doc, C.chart(doc.row));
     return states.get(doc);
@@ -134,11 +134,12 @@
   }
 
   function identity(c) {
-    const known = [...c.ids, ...c.names];
+    const known = [...c.ids, ...c.names, ...c.facilities];
     form("Verify patient", "Use two independent identifiers from the original chart and wristband or other approved source. Preserve leading zeros. Never use bed or room number.", [
       field("id", "Patient ID"), field("name", "Full patient name"),
+      field("issuer", "Issuing facility · leave blank if unknown to keep the record separate", "text", "", true),
       ...(c.hold ? [area("correction", "How was the discrepancy resolved?")] : []),
-      check("independent", "I checked both identifiers independently against the correct original record."),
+      check("independent", "I independently checked both identifiers and the issuing facility if provided. Rechecking clears previous history matches."),
     ], ["Check identity"], data => {
       C.identify(c, data);
       if (c.hold) section = "identity";
@@ -147,7 +148,7 @@
   }
   function identityPanel(c, panel) {
     panel.append(card("Patient check", text(c.hold || (C.verified(c)
-      ? "Checked locally · " + c.identity.name + " · " + c.identity.id
+      ? "Checked locally · " + c.identity.name + " · " + c.identity.id + " · " + (c.identity.issuer || "Issuer unknown")
       : "Identity has not been verified. You can track open work. Verify before recording completion or handover.")),
       row(button(c.hold ? "Recheck discrepancy" : "Verify patient", () => identity(c)),
         button("Report a mismatch", () => {
@@ -172,8 +173,11 @@
   function editTask(c, kind, t) {
     const stages = C.tracks[kind];
     const advance = t && stages[t.stage + 1];
+    const verifyResult = kind === "results" && t?.stage === 0;
     const heading = t ? "Update " + C.workflows[kind][0].toLowerCase() : "Add " + C.workflows[kind][0].toLowerCase();
-    const prompt = t ? "Save assignment to keep the current status. To advance, document what happened and confirm the check."
+    const prompt = verifyResult
+      ? "Check the authoritative lab record first. If uncertain, save the assignment only. Confirming availability leaves review and follow-up outstanding."
+      : t ? "Save assignment to keep the current status. To advance, document what happened and confirm the check."
       : "Assign a local follow-up. No message, order or alert will be sent.";
     const fields = [
       ...(!t ? [area("title", ({
@@ -196,34 +200,43 @@
     ];
     const intro = t && stack(text(t.title, "wf-quote"), tag(stages[t.stage]),
       ...t.history.map(h => text([date(h.time), h.status, h.owner, h.action, date(h.due), h.note].filter(Boolean).join(" · "))));
-    form(heading, prompt, fields, t ? ["Save assignment", "Mark " + advance.toLowerCase()] : ["Add item"],
-      (data, move) => t ? C.update(c, t, data, Boolean(move)) : C.add(c, {kind, ...data}), intro);
+    const actions = verifyResult ? ["Save assignment", "Mark pending", "Mark available"]
+      : t ? ["Save assignment", "Mark " + advance.toLowerCase()] : ["Add item"];
+    form(heading, prompt, fields, actions, (data, move) => {
+      if (!t) return C.add(c, {kind, ...data});
+      if (verifyResult && move) data.resultStatus = move === 1 ? "Pending" : "Available";
+      C.update(c, t, data, Boolean(move));
+    }, intro);
   }
   function reviewTask(c, t) {
     if (!C.closed(t)) return editTask(c, t.kind, t);
-    modal("Review history").append(text(t.title, "wf-quote"), ...t.history.map(h =>
+    modal("Review history").append(tag(C.status(t)), text(t.title, "wf-quote"), ...t.history.map(h =>
       text([date(h.time), h.status, h.owner, h.action, h.note].filter(Boolean).join(" · "))));
   }
   function itemCard(c, t) {
     const box = div("wf-card wf-item" + (!C.closed(t) && t.urgent ? " wf-priority" : ""));
-    const meta = row(tag(t.dismissed ? "Not applicable" : C.tracks[t.kind][t.stage], C.closed(t) ? "ok" : ""));
+    const meta = row(tag(C.status(t), t.superseded || (t.kind === "results" && !t.stage && !t.dismissed)
+      ? "warn" : C.closed(t) ? "ok" : ""));
     if (t.urgent && !C.closed(t)) meta.append(tag("Priority review", "danger"));
     if (t.line) meta.append(citation(c, t.line), text("Source cue"));
     if (t.measured) meta.append(text(date(t.measured)));
     if (t.previous) meta.append(tag("Amendment", "danger"));
     box.append(meta, text(t.title, "wf-quote"));
-    if (t.previous) box.append(text("Previous report · " + t.previous.title));
-    const info = row(text(t.owner || "Unassigned"), text(t.due ? "Due " + date(t.due) : "No review time",
-      C.overdue(t) ? "wf-late" : "wf-sub"));
-    if (C.overdue(t)) info.append(tag("Overdue", "danger"));
-    box.append(info);
-    if (t.action && !C.closed(t)) box.append(text("Next · " + t.action));
+    if (t.previous) box.append(button("View superseded report", () => reviewTask(c, t.previous), "wf-link"));
+    if (!C.closed(t)) {
+      const info = row(text(t.owner || "Unassigned"), text(t.due ? "Due " + date(t.due) : "No review time",
+        C.overdue(t) ? "wf-late" : "wf-sub"));
+      if (C.overdue(t)) info.append(tag("Overdue", "danger"));
+      box.append(info);
+      if (t.action) box.append(text("Next · " + t.action));
+    }
     if (t.history.at(-1)?.note) box.append(text("Last note · " + t.history.at(-1).note));
     const actions = row(button(C.closed(t) ? "History" : t.owner ? "Update" : "Assign & review",
       () => reviewTask(c, t), "secondary"));
-    if (t.kind === "results") actions.append(button("Record amendment", () =>
-      form("Amended report", "Record the full correction. The original history remains available. The amendment requires a new owner and review.",
-        [area("text", "Corrected report and context")], ["Add for fresh review"], data => C.amend(c, t, data.text)), "wf-link"));
+    if (t.kind === "results" && !t.superseded && !t.dismissed) actions.append(button("Record amendment", () =>
+      form("Amended report", "Verify the patient, report and accession. This replaces the selected version in open work and removes its pinned line. The correction needs a fresh assignment and review.",
+        [area("text", "Corrected report and context"), check("sameReport", "I checked that the correction replaces this exact report.")],
+        ["Add for fresh review"], data => C.amend(c, t, data.text), text(t.title, "wf-quote")), "wf-link"));
     if (!C.closed(t)) actions.append(button("Not applicable", () => form("Document an exception",
       "Use only for a false cue, duplicate or confirmed cancellation. Never dismiss unresolved work.", [
         field("reviewer", "Reviewer or team"), area("reason", "Verified reason and reference"),
@@ -233,21 +246,33 @@
     return box;
   }
   function taskList(c, panel, kind) {
-    const tasks = c.tasks.filter(t => t.kind === kind).sort((a,b) => Number(C.closed(a)) - Number(C.closed(b)) || C.priorityOrder(a,b));
+    const tasks = c.tasks.filter(t => t.kind === kind && !t.superseded)
+      .sort((a,b) => Number(C.closed(a)) - Number(C.closed(b)) || C.priorityOrder(a,b));
     const labels = {records: "Request outside report", results: "Add result", orders: "Track request",
       infection: "Add precaution or device", handover: "Add handover task", vitals: "Flag concern"};
     panel.append(row(button(labels[kind], () => editTask(c, kind), "secondary", "plus"),
       text(tasks.filter(t => !C.closed(t)).length + " open · " + tasks.filter(C.closed).length + " closed")));
     if (!tasks.length) panel.append(text("No items tracked here. Check the source and add missing work.", "wf-blank"));
     const pageSize = 30;
-    function more(start) {
-      tasks.slice(start, start + pageSize).forEach(t => panel.append(itemCard(c, t)));
-      if (start + pageSize < tasks.length) {
-        const next = button("Show more items", () => { next.remove(); more(start + pageSize); });
-        panel.append(next);
+    function more(target, items, start) {
+      items.slice(start, start + pageSize).forEach(t => target.append(itemCard(c, t)));
+      if (start + pageSize < items.length) {
+        const next = button("Show more items", () => { next.remove(); more(target, items, start + pageSize); });
+        target.append(next);
       }
     }
-    more(0);
+    const list = stack();
+    more(list, tasks, 0);
+    panel.append(list);
+    if (kind === "results") {
+      const archive = c.tasks.filter(t => t.superseded);
+      if (!archive.length) return;
+      const details = el("details", "wf-card wf-archive");
+      details.append(el("summary", "", "Superseded reports · " + archive.length),
+        text("History only. Review the latest correction in Results."));
+      more(details, archive, 0);
+      panel.append(details);
+    }
   }
 
   function observations(c, panel) {
@@ -309,6 +334,18 @@
     });
   }
 
+  function verifyPair(c, other, doc) {
+    const needsKey = C.requiresIndex(c, other);
+    const label = (record, chart) => text([incoming(record), chart.identity.issuer,
+      chart.identity.id, chart.identity.name].join(" · "), "wf-quote");
+    form(needsKey ? "Verify patient index match" : "Verify record pair",
+      needsKey ? "The facilities differ or a facility heading is missing. In the simulated master patient index, look up each facility and local ID separately. Enter the shared key from each lookup. The demo cannot query a registry and discards both keys."
+        : "Independently confirm the issuing facility, identifiers and encounters in the simulated hospital system.",
+      [...(needsKey ? [field("first", "Patient index key for the selected record"),
+        field("second", "Patient index key for the other record")] : []),
+        check("confirm", "I verified this exact pair against an independent source. The records belong to the same person.")],
+      ["Confirm pair"], data => C.verifyPair(c, other, data), stack(label(current(), c), label(doc, other)));
+  }
   function search(c, panel, history) {
     const input = el("input", "wf-search");
     input.type = "search";
@@ -329,14 +366,16 @@
           const linked = C.linked(c, other);
           const box = div("wf-card");
           box.append(row(el("strong", "", incoming(doc)), tag(other === c ? "Selected" :
-            linked ? "Two fields match" : "Separate record", linked ? "ok" : "")));
+            linked ? "Pair checked by reviewer" : "Separate record", linked ? "ok" : "")));
           if (linked) {
             const details = el("details");
             details.append(el("summary", "", "Compare treatment history"), text("Confirm dates and encounter before using this history."),
               text(other.source, "wf-source"));
-            box.append(details);
+            box.append(details, button("Remove comparison", () => { C.unlink(c, other); paint(); }, "wf-link"));
+          } else if (C.linkable(c, other)) {
+            box.append(button("Verify record pair", () => verifyPair(c, other, doc)));
           }
-          if (hit) box.append(text("Line " + hit.number + " · " + hit.text, "wf-quote"));
+          if (hit && (other === c || linked)) box.append(text("Line " + hit.number + " · " + hit.text, "wf-quote"));
           box.append(button(other === c ? "Read source" : "Open record", () => {
             if (other === c) source(c, hit?.number);
             else { selected = entries.indexOf(doc); view = "clean"; render(); }
@@ -367,6 +406,10 @@
               }, text(value, "wf-quote"));
           }, "wf-link", "plus");
           const line = row(citation(c, numbers[0]), pin, track);
+          if (c.tasks.some(t => t.superseded && t.title === value)) {
+            pin.disabled = track.disabled = true;
+            line.append(tag("Superseded · see Results", "warn"));
+          }
           if (numbers.length > 1) line.append(tag(numbers.length + " occurrences"));
           box.append(text(value, "wf-quote"), line);
           output.append(box);
@@ -376,7 +419,7 @@
       if (!history && count > 75) output.append(text("Showing 75 of " + count + " unique lines. Narrow the search or open the full source."));
     }
     if (!history) panel.append(text(c.lines.length + " source lines · " + c.distinct.size + " distinct lines. Repeated wording may refer to different events."));
-    else panel.append(text("Search includes other patients. Records stay separate, even when two fields match.", "wf-warn"));
+    else panel.append(text("Search includes other patients. To compare, verify both records with their issuing facilities, then check the pair independently. A local ID can repeat at another hospital.", "wf-warn"));
     panel.append(input, output);
     input.oninput = results;
     results();
@@ -395,7 +438,7 @@
     if (!open.length) work.append(text("No open entries here. Check the hospital system for missing work."));
     for (const t of open) {
       const line = div("wf-brief");
-      line.append(row(el("strong", "", C.workflows[t.kind][0]), tag(C.tracks[t.kind][t.stage]),
+      line.append(row(el("strong", "", C.workflows[t.kind][0]), tag(C.status(t)),
         ...(t.urgent ? [tag("Priority", "danger")] : []), ...(C.overdue(t) ? [tag("Overdue", "danger")] : [])),
         text(t.title, "wf-quote"), text((t.owner || "Unassigned") + " · " + (t.due ? date(t.due) : "No time")),
         text(t.action || "Next action needed"));
@@ -458,7 +501,7 @@
     const items = allItems().filter(({item}) => matches(item)).sort((a,b) => C.priorityOrder(a.item, b.item));
     if (!items.length) body.append(text("No matching items tracked. Check the source systems for updates."));
     for (const {doc, item} of items) {
-      const box = card(incoming(doc), row(tag(C.workflows[item.kind][0]),
+      const box = card(incoming(doc), row(tag(C.workflows[item.kind][0]), tag(C.status(item)),
         ...(item.urgent ? [tag("Priority", "danger")] : []), ...(C.overdue(item) ? [tag("Overdue", "danger")] : [])),
         text(item.title, "wf-quote"), text([item.owner || "Unassigned", item.due ? date(item.due) : "No time", item.action].join(" · ")),
         button("Go to record", () => {
@@ -487,16 +530,24 @@
     root.replaceChildren();
     const doc = current();
     if (!doc || !onFlows) {
-      unlocked = false;
+      unlockedCount = 0;
       pageRecord = null;
-      if (onFlows) root.append(card("Start a private review", text("Import documents or load fictional examples to explore the ten workflows."),
+      if (onFlows) root.append(card("Start a private review", text("Demo only. Load fictional examples to explore the ten workflows."),
         button("Load synthetic examples", examples)));
       return;
     }
-    if (!isSample() && !unlocked) {
-      root.append(card("Private clinical source", text("This tab shows original text, including names, chart numbers and dates. Use it only in an authorized private setting. No workflow data is exported or shared with AI."),
-        text("Keep the official chart updated. Your entries disappear on reload or clear. No live monitoring, paging or order updates."),
-        button("Open private workspace", () => { unlocked = true; paint(); }, "primary", "shield")));
+    if (!isSample() && unlockedCount !== entries.length) {
+      const label = el("label", "wf-check"), consent = el("input");
+      consent.type = "checkbox";
+      consent.autocomplete = "off";
+      label.append(consent, "I confirm all imported records in this demo are fictional.");
+      const start = button("Open private workspace", () => {
+        if (consent.checked) { unlockedCount = entries.length; paint(); }
+      }, "primary", "shield");
+      start.disabled = true;
+      consent.onchange = () => { start.disabled = !consent.checked; };
+      root.append(card("Demo only · fictional records", text("The original text and identifiers are visible here. Do not use this worklist for patient care."),
+        text("Closing, reloading or clearing the tab erases assignments and acknowledgments. No monitoring or alerts."), label, start));
       return;
     }
     const c = state(doc);
@@ -507,7 +558,7 @@
     pageRecord = doc;
     const strip = div("wf-strip");
     strip.append(tag(isSample() ? "Synthetic examples" : "Private source", isSample() ? "ok" : "warn"),
-      text("Counts cover all records. Reload or clear erases work. No live monitoring or alerts. Escalate urgent concerns in the hospital system."),
+      text("Demo only · No live alerts. Counts span all records. Closing, reloading or clearing this tab erases assignments and acknowledgments.", "wf-warn"),
       button("Clear session", () => $("clear-dialog").showModal(), "wf-link", "trash"));
     const bar = div("wf-context");
     const select = el("select");
@@ -557,7 +608,7 @@
   }
   document.addEventListener("wardnote:render", () => {
     if (pageRecord && !entries.includes(pageRecord)) {
-      unlocked = false;
+      unlockedCount = 0;
       section = "results";
     }
     paint();
